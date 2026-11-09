@@ -6,7 +6,8 @@ Toda a interface é em português do Brasil. O projeto deve continuar 100% gratu
 
 ## 1. Branches (obrigatório)
 
-- `main` é a produção: Supabase PRINCIPAL e deploy de produção na Vercel.
+- `main` é a produção: Supabase PRINCIPAL e o site público na Vercel. **Só o código da `main` vai para o site.**
+- Todas as outras branches são testadas só no localhost (`npm run dev`), com o Supabase TESTE.
 - **Nunca** faça commit, push ou merge direto na `main`.
 - A branch da semana se chama `s<N>_<mês>`. Veja o nome com `npm run semana`.
   - A semana vai de segunda a domingo e pertence ao mês da sua segunda-feira.
@@ -17,7 +18,7 @@ Toda a interface é em português do Brasil. O projeto deve continuar 100% gratu
   1. Se a branch da semana ainda não existe, crie a partir da `main` e envie para o GitHub.
   2. Crie a sua branch a partir da branch da semana, com nome curto e sem acento, por exemplo `ajuste-chat`.
   3. Abra pull request da sua branch para a branch da semana.
-  4. Teste no ambiente de teste: preview da Vercel com o Supabase TESTE.
+  4. Teste no localhost (`npm run dev`), que usa o Supabase TESTE.
   5. Só então abra pull request da branch da semana para a `main`.
 - Não use a branch da semana como prefixo com barra, como `s2_novembro/ajuste`. O Git não aceita isso enquanto `s2_novembro` existir.
 - O workflow "Regras de branch" reprova pull request para a `main` que não venha da branch da semana.
@@ -27,11 +28,15 @@ Toda a interface é em português do Brasil. O projeto deve continuar 100% gratu
 
 | Projeto | Usado por |
 |---|---|
-| TESTE | `.env.local` no computador, previews da Vercel, branch da semana |
-| PRINCIPAL | só a produção, ou seja, a `main` |
+| TESTE | só o localhost: `.env.local` no computador, para a branch da semana e as outras branches |
+| PRINCIPAL | só o site público, publicado a partir da `main` |
 
 - Tudo chega ao PRINCIPAL depois de passar pelo TESTE.
-- O workflow "Banco de dados" aplica as migrations no TESTE primeiro. Ele só aplica no PRINCIPAL quando o commit da `main` veio de pull request da branch da semana.
+- Quem publica é o workflow **Publicar** (`.github/workflows/publicar.yml`). Não publique pela Vercel nem pelo painel.
+  - Push na branch da semana: verifica e migra o banco TESTE. Não publica site.
+  - Push na `main`: verifica e confere que veio de PR da branch da semana. Depois migra o TESTE, migra o PRINCIPAL e publica o site.
+  - A Vercel não publica sozinha a partir do GitHub (`vercel.json` desliga isso). Só o workflow publica.
+- A configuração inicial (Supabase, Vercel e segredos do GitHub) é feita por `npm run publicar:configurar`. Ele lê `SUPABASE_ACCESS_TOKEN` e `VERCEL_TOKEN` do `.env.local`. Detalhes em `PUBLICAR.md`.
 - Nunca coloque chaves do PRINCIPAL no `.env.local`.
 - Nunca rode SQL manualmente no PRINCIPAL. Toda mudança de banco é uma migration.
 
@@ -91,3 +96,4 @@ Toda a interface é em português do Brasil. O projeto deve continuar 100% gratu
 | `npm run semana` | mostra o nome da branch da semana |
 | `npm run migrations:verificar` | confere os nomes das migrations |
 | `npm run testar:gemini` | testa o Gemini real com a chave do `.env.local` |
+| `npm run publicar:checar` / `npm run publicar:configurar` | confere os tokens / faz a configuração inicial da publicação |
