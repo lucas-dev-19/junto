@@ -1,0 +1,39 @@
+# Typecheck, testes, build e nomes das migrations.
+# Roda em todo pull request e em todo push na branch da semana.
+name: Verificações
+
+on:
+  pull_request:
+  push:
+    branches: ["s[1-5]_*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verificacoes-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verificar:
+    name: Typecheck, testes e build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # Valores de exemplo só para o build; nenhum segredo é usado aqui.
+      NEXT_PUBLIC_SUPABASE_URL: https://exemplo.supabase.co
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: chave-publica-de-exemplo
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Nomes das migrations (só números, em sequência)
+        run: bash scripts/migrar.sh --verificar
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build

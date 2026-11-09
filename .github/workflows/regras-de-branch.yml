@@ -1,0 +1,31 @@
+# A main só recebe pull request vindo da branch da semana (s<N>_<mês>).
+# As outras branches entram primeiro na branch da semana.
+name: Regras de branch
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+
+jobs:
+  fluxo:
+    name: main só recebe a branch da semana
+    runs-on: ubuntu-latest
+    steps:
+      - name: Conferir origem e destino
+        env:
+          ORIGEM: ${{ github.head_ref }}
+          DESTINO: ${{ github.base_ref }}
+        run: |
+          semana='^s[1-5]_(janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)$'
+          echo "Pull request: $ORIGEM -> $DESTINO"
+          if [ "$DESTINO" = "main" ] && ! [[ "$ORIGEM" =~ $semana ]]; then
+            echo "::error::A main só aceita pull request da branch da semana (ex.: s2_novembro). Abra este PR para a branch da semana."
+            exit 1
+          fi
+          if [ "$DESTINO" != "main" ] && ! [[ "$DESTINO" =~ $semana ]]; then
+            echo "::warning::O destino '$DESTINO' não é a branch da semana. O fluxo do projeto é: sua branch -> branch da semana -> main."
+          fi
+          echo "Fluxo OK."

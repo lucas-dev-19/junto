@@ -1,0 +1,78 @@
+# Junto 1.0 — "A conversa aproxima."
+
+Plataforma web de comunicação multilíngue: chat 1:1 e chamadas de voz com tradução automática.
+Stack: Next.js 15 (App Router) · React 19 · TypeScript · Tailwind 4 · Supabase (Auth, Postgres, Realtime) · WebRTC · Google Gemini (nível gratuito do Google AI Studio).
+
+> **Publicar de graça para testar com outra pessoa:** siga [PUBLICAR.md](PUBLICAR.md).
+> **Regras do projeto** (branches, migrations, segredos): [CLAUDE.md](CLAUDE.md).
+
+## Como rodar
+
+Requisito: Node.js 22 ou mais novo (exigência do SDK `@google/genai`).
+
+### 1. Criar uma chave gratuita do Gemini
+
+1. Acesse https://aistudio.google.com/apikey e entre com sua conta Google.
+2. Clique em **Create API key** (Criar chave de API) e escolha ou crie um projeto.
+3. Copie a chave. Ela não precisa de cartão de crédito: projetos sem faturamento ficam no nível gratuito.
+4. Os limites gratuitos (requisições por minuto e por dia) aparecem em https://aistudio.google.com/rate-limit e valem por projeto, não por chave. A cota diária reinicia à meia-noite no horário do Pacífico.
+
+### 2. Configurar as variáveis de ambiente
+
+1. Copie o exemplo: `cp .env.example .env.local` (no Windows: `copy .env.example .env.local`).
+2. Em `.env.local`, troque `sua_chave_aqui` pela sua chave: `GEMINI_API_KEY=AIza...`.
+3. Preencha também as variáveis do Supabase (URL, chave pública e `SUPABASE_SERVICE_ROLE_KEY`).
+4. Nunca use o prefixo `NEXT_PUBLIC_` na chave do Gemini: ela precisa ficar só no servidor. O `.gitignore` já impede que arquivos `.env*` (exceto o `.env.example`) entrem no Git.
+
+### 3. Instalar as dependências
+
+```bash
+npm install
+```
+
+### 4. Preparar o Supabase e executar
+
+1. As migrations ficam em `supabase/migrations/`, com nome só de números (`0001.sql`, `0002.sql`…). Elas são aplicadas pelo GitHub Actions, primeiro no Supabase TESTE e depois no PRINCIPAL; veja [PUBLICAR.md](PUBLICAR.md). No computador, use sempre o projeto TESTE.
+2. Em *Authentication → URL Configuration*, adicione `http://localhost:3000/auth/callback` aos redirects.
+3. Rode `npm run dev` e abra http://localhost:3000.
+4. Testes: `npm test` · Tipos: `npm run typecheck` · Build: `npm run build` · Gemini real: `npm run testar:gemini`
+
+Se a chave não estiver configurada, o app continua funcionando: as mensagens chegam no original e as chamadas seguem como voz comum, com o aviso "Tradução indisponível".
+
+Para testar dois usuários, use duas janelas (uma anônima) e dois e-mails. Para chamadas, use fones (evita eco) e HTTPS ou localhost (exigência do microfone).
+
+## Arquitetura
+
+- **Texto:** o remetente grava a mensagem (a RLS garante que só membros escrevem) → chama `POST /api/translate` → o servidor lê a mensagem, descobre o idioma principal de cada destinatário e grava em `message_translations` com a service role. O original nunca é alterado. O Realtime entrega mensagem e tradução; se a tradução falhar, o destinatário vê o original e "Tentar de novo".
+- **Chamadas:** áudio P2P via WebRTC, com sinalização por Supabase Realtime (broadcast + presença). Escolhi WebRTC direto (1:1, sem servidor de mídia) em vez de LiveKit; LiveKit passa a valer a pena para grupos ou redes restritivas. Em produção, configure TURN em `ICE_SERVERS`.
+- **Tradução de texto (Gemini):** `src/lib/translation/gemini-text.ts` usa o SDK oficial `@google/genai` com o modelo `gemini-3.5-flash-lite` (estável, gratuito e indicado pelo Google para tradução). O prompt de tradução é o mesmo de antes.
+- **Tradução de voz (Gemini Live API):** cada participante abre uma sessão própria, no lado de quem ouve: entrada = áudio cru do interlocutor (PCM 16 kHz), saída = áudio traduzido para o idioma de quem ouve (PCM 24 kHz), tocado só nos seus alto-falantes. Usa o modelo dedicado `gemini-3.5-live-translate-preview` (tradução fala → fala, gratuito) e as legendas vêm da transcrição da tradução. São duas sessões independentes (uma por sentido) e o áudio traduzido nunca volta ao fluxo de entrada. Se o idioma for o mesmo, a tradução é dispensada. Quando a conexão cai (a Live API encerra conexões a cada ~10 min), o navegador pede um novo token e reconecta sozinho, até 3 vezes seguidas.
+- **Credenciais:** o navegador pede `POST /api/calls/translation-session`; o servidor (autenticado, com rate limit, só para participantes de chamada ativa) emite um token efêmero do Gemini: uso único, 1 minuto para abrir a sessão, 30 minutos de validade, com modelo e idioma de destino travados. A chave permanente (`GEMINI_API_KEY`) fica só no servidor (`src/lib/gemini/server.ts`).
+- **Erros:** limite do nível gratuito, chave inválida, falha de comunicação, resposta vazia e indisponibilidade viram um código (`src/lib/translation/errors.ts`) com uma mensagem simples para o usuário, sem detalhes técnicos nem credenciais.
+- **Provedores:** `src/lib/translation/` define a interface `TranslationProvider`; trocar de provedor é implementar uma classe.
+
+## Segurança
+
+RLS em todas as tabelas; conversas só para membros; traduções só gravadas pelo servidor; bloqueio impede novas mensagens e chamadas; denúncias; validação com zod; rate limit nas rotas de tradução; cabeçalhos de segurança; chamadas não são gravadas; aviso de processamento de áudio em *Ajustes*. **Não há criptografia ponta a ponta** (incompatível com tradução no servidor) e o app não afirma isso.
+
+## O que foi testado (e como)
+
+| Item | Como |
+|---|---|
+| Migração, RLS, funções, gatilhos | `tests/rls.test.ts` em Postgres real (pglite) com stub de `auth.uid()` |
+| Validação, rate limit, provedor Gemini (contrato HTTP real do SDK, erros 429/400/403/404/5xx/rede/resposta vazia/bloqueio), token efêmero, conversão de áudio, legendas, máquina de estados da chamada | `tests/lib.test.ts` |
+| Rotas de API (401/400/403/429/502/503, token efêmero sem vazar a chave, tradução gravada, cota esgotada) | `tests/api.test.ts` com Supabase mockado e `fetch` simulado |
+| TURN (credenciais temporárias da Cloudflare) e nome da branch da semana | `tests/lib.test.ts` |
+| **Gemini real**: tradução de texto, token efêmero e sessão de voz | `npm run testar:gemini` (opcional; usa a cota gratuita) |
+| **Tradução de voz real**: fala em português gerada pelo Windows, traduzida para espanhol com áudio e legenda | teste manual em 09/11/2026 |
+| Build, typecheck, redirecionamento sem login, cabeçalhos, ausência de segredos no bundle | `next build` + `next start` + curl |
+
+## NÃO testado / integrações pendentes
+
+- **Fluxo ponta a ponta com Supabase real** (cadastro, e-mail de confirmação, Realtime, publicação `supabase_realtime`): não havia projeto Supabase nem rede para isso neste ambiente.
+- **Tradução com o Gemini real**: testada em 09/11/2026 com uma chave do nível gratuito. O modelo de voz transmite sem parar e não envia fim de turno, por isso as legendas fecham por frase.
+- **Tradução de voz no navegador**: o modelo foi testado com fala real a partir do Node. A captura e a reprodução de áudio no navegador seguem a documentação oficial, mas ainda não foram exercitadas numa chamada entre dois navegadores. A Live API, os tokens efêmeros e o modelo `gemini-3.5-live-translate-preview` estão em *preview* no Google e podem mudar. Se o Google mudar a versão exigida, ajuste `GEMINI_LIVE_API_VERSION` (padrão `v1beta`). O SDK mostra no console um aviso antigo dizendo que tokens efêmeros só funcionam em `v1alpha`; a documentação atual diz `v1beta`.
+- **Privacidade no nível gratuito**: no plano gratuito, o Google pode usar o conteúdo enviado para melhorar os próprios produtos. O aviso em *Ajustes* foi atualizado. Para dados sensíveis, ative o faturamento no projeto do Google AI Studio.
+- **Chamadas WebRTC entre dois navegadores reais** e em celulares: código escrito, não exercitado. Teste em Chrome e Safari/iOS.
+- Critérios de aceitação 1–8 e 10 dependem desses testes manuais; o 9 (sem credenciais expostas) foi verificado no bundle.
+- Melhorias conhecidas: rate limit em memória (use Redis em produção); lista de bloqueados mostra id curto (a RLS oculta o perfil); sem notificação fora do app aberto; sem paginação além das últimas 200 mensagens.

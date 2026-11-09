@@ -1,0 +1,8 @@
+node_modules
+.next
+# Variáveis de ambiente: nenhum .env com valores reais entra no Git
+.env
+.env.*
+!.env.example
+next-env.d.ts
+*.tsbuildinfo

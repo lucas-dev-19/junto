@@ -1,0 +1,7 @@
+# Fins de linha LF no repositório: scripts e migrations rodam no Linux do GitHub Actions,
+# e o checksum das migrations precisa ser o mesmo em qualquer máquina.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.ico binary
+*.woff2 binary
