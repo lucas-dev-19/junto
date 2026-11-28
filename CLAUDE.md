@@ -1,6 +1,6 @@
 # Junto — regras do projeto
 
-Chat 1:1 e chamadas de voz com tradução automática.
+Chat 1:1 e chamadas de voz e vídeo com tradução automática (o vídeo vai direto por WebRTC; só o áudio é traduzido).
 Next.js 15 (App Router) · React 19 · TypeScript · Tailwind 4 · Supabase · WebRTC · Google Gemini.
 Toda a interface é em português do Brasil. O projeto deve continuar 100% gratuito.
 

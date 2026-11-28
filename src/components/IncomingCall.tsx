@@ -35,7 +35,7 @@ export function IncomingCall({ me, onAccepted }: { me: Profile; onAccepted(id: s
   return (
     <div role="alertdialog" aria-label="Chamada recebida" className="fixed inset-x-4 top-4 z-50 mx-auto flex max-w-md items-center gap-3 rounded-3xl bg-tinta p-4 text-white shadow-xl">
       <span className="pulso rounded-full"><Avatar name={call.name} color={call.color} size={48} /></span>
-      <div className="flex-1"><p className="font-extrabold">{call.name}</p><p className="text-sm text-white/70">Chamada de voz recebida</p></div>
+      <div className="flex-1"><p className="font-extrabold">{call.name}</p><p className="text-sm text-white/70">Chamada recebida</p></div>
       <Button variant="danger" onClick={() => answer(false)}>Recusar</Button>
       <Button onClick={() => answer(true)}>Atender</Button>
     </div>

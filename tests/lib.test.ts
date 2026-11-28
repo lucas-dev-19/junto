@@ -8,6 +8,7 @@ import { CaptionAccumulator, Pcm16Downsampler, base64ToPcm16, classifyLiveClose,
 import { TRANSLATION_ERROR_MESSAGE, translationErrorMessage } from "@/lib/translation/errors";
 import { TranslationUnavailableError } from "@/lib/translation/types";
 import { nextPhase } from "@/lib/call-state";
+import { cameraErrorMessage, MAX_VIDEO_BITRATE, parseCameraSignal, VIDEO_CONSTRAINTS } from "@/lib/call-media";
 
 describe("validação", () => {
   it("normaliza username e rejeita senha curta", () => {
@@ -268,5 +269,25 @@ describe("branch da semana", () => {
   it("o padrão aceita só branches da semana", () => {
     for (const ok of ["s1_janeiro", "s2_novembro", "s5_marco"]) expect(PADRAO_BRANCH_DA_SEMANA.test(ok)).toBe(true);
     for (const no of ["main", "s6_novembro", "s2_novembro/x", "s2_Novembro", "s2-novembro", "s2_março", "feature"]) expect(PADRAO_BRANCH_DA_SEMANA.test(no)).toBe(false);
+  });
+});
+
+describe("mídia da chamada (vídeo)", () => {
+  it("traduz erros da câmera em mensagens simples", () => {
+    expect(cameraErrorMessage({ name: "NotAllowedError" })).toMatch(/Permita/);
+    expect(cameraErrorMessage({ name: "NotFoundError" })).toMatch(/Nenhuma câmera/);
+    expect(cameraErrorMessage({ name: "NotReadableError" })).toMatch(/outro aplicativo/);
+    expect(cameraErrorMessage(new Error("x"))).toMatch(/Não foi possível/);
+    expect(cameraErrorMessage(null)).toMatch(/Não foi possível/);
+  });
+  it("lê só sinais de câmera válidos", () => {
+    expect(parseCameraSignal({ on: true })).toEqual({ on: true });
+    expect(parseCameraSignal({ on: false })).toEqual({ on: false });
+    expect(parseCameraSignal({ on: "sim" })).toBeNull();
+    expect(parseCameraSignal(null)).toBeNull();
+  });
+  it("limita resolução e bitrate para caber na cota gratuita", () => {
+    expect(VIDEO_CONSTRAINTS.facingMode).toBe("user");
+    expect(MAX_VIDEO_BITRATE).toBeLessThanOrEqual(1_000_000);
   });
 });

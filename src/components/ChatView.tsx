@@ -84,10 +84,10 @@ export function ChatView({ conversationId, meId, myLanguage, other }: { conversa
     void requestTranslation(data.id);
   }
 
-  async function startCall() {
+  async function startCall(video = false) {
     const { data, error } = await supabase.from("calls").insert({ conversation_id: conversationId, caller_id: meId, callee_id: other.id }).select("id").single();
     if (error || !data) return setErr("Não foi possível iniciar a chamada.");
-    router.push(`/chamada/${data.id}`);
+    router.push(`/chamada/${data.id}${video ? "?video=1" : ""}`);
   }
   async function block() {
     if (!confirm(`Bloquear ${other.display_name}? Vocês não poderão trocar mensagens nem chamadas.`)) return;
@@ -110,7 +110,8 @@ export function ChatView({ conversationId, meId, myLanguage, other }: { conversa
           <p className="truncate font-extrabold">{other.display_name}</p>
           <p className="text-xs text-tinta-suave">Fala {languageName(other.primary_language)} · {live ? "conectado" : "reconectando…"}</p>
         </div>
-        <Button variant="soft" onClick={startCall} aria-label="Ligar">Ligar</Button>
+        <Button variant="soft" onClick={() => startCall(false)} aria-label="Ligar (voz)">Ligar</Button>
+        <Button variant="primary" onClick={() => startCall(true)} aria-label="Chamada de vídeo">Vídeo</Button>
         <details className="relative">
           <summary className="cursor-pointer list-none rounded-full px-3 py-2 text-xl" aria-label="Mais opções">⋯</summary>
           <div className="absolute right-0 z-10 mt-1 w-44 rounded-2xl bg-white p-1 text-sm font-semibold shadow-lg ring-1 ring-roxo/10">

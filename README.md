@@ -1,6 +1,6 @@
 # Junto 1.0 — "A conversa aproxima."
 
-Plataforma web de comunicação multilíngue: chat 1:1 e chamadas de voz com tradução automática.
+Plataforma web de comunicação multilíngue: chat 1:1 e chamadas de voz e vídeo com tradução automática.
 Stack: Next.js 15 (App Router) · React 19 · TypeScript · Tailwind 4 · Supabase (Auth, Postgres, Realtime) · WebRTC · Google Gemini (nível gratuito do Google AI Studio).
 
 > **Publicar de graça para testar com outra pessoa:** siga [PUBLICAR.md](PUBLICAR.md).
@@ -39,12 +39,12 @@ npm install
 
 Se a chave não estiver configurada, o app continua funcionando: as mensagens chegam no original e as chamadas seguem como voz comum, com o aviso "Tradução indisponível".
 
-Para testar dois usuários, use duas janelas (uma anônima) e dois e-mails. Para chamadas, use fones (evita eco) e HTTPS ou localhost (exigência do microfone).
+Para testar dois usuários, use duas janelas (uma anônima) e dois e-mails. Para chamadas, use fones (evita eco) e HTTPS ou localhost (exigência do microfone e da câmera). A voz traduzida chega com 1 a 3 segundos de atraso em relação ao vídeo.
 
 ## Arquitetura
 
 - **Texto:** o remetente grava a mensagem (a RLS garante que só membros escrevem) → chama `POST /api/translate` → o servidor lê a mensagem, descobre o idioma principal de cada destinatário e grava em `message_translations` com a service role. O original nunca é alterado. O Realtime entrega mensagem e tradução; se a tradução falhar, o destinatário vê o original e "Tentar de novo".
-- **Chamadas:** áudio P2P via WebRTC, com sinalização por Supabase Realtime (broadcast + presença). Escolhi WebRTC direto (1:1, sem servidor de mídia) em vez de LiveKit; LiveKit passa a valer a pena para grupos ou redes restritivas. Em produção, configure TURN em `ICE_SERVERS`.
+- **Chamadas:** áudio e vídeo P2P via WebRTC (câmera desligada por padrão; o botão "Vídeo" no chat já abre com a câmera ligada, e dá para ligar/desligar durante a chamada; 640x480, até ~700 kbps), com sinalização por Supabase Realtime (broadcast + presença). Escolhi WebRTC direto (1:1, sem servidor de mídia) em vez de LiveKit; LiveKit passa a valer a pena para grupos ou redes restritivas. Em produção, configure TURN em `ICE_SERVERS`.
 - **Tradução de texto (Gemini):** `src/lib/translation/gemini-text.ts` usa o SDK oficial `@google/genai` com o modelo `gemini-3.5-flash-lite` (estável, gratuito e indicado pelo Google para tradução). O prompt de tradução é o mesmo de antes.
 - **Tradução de voz (Gemini Live API):** cada participante abre uma sessão própria, no lado de quem ouve: entrada = áudio cru do interlocutor (PCM 16 kHz), saída = áudio traduzido para o idioma de quem ouve (PCM 24 kHz), tocado só nos seus alto-falantes. Usa o modelo dedicado `gemini-3.5-live-translate-preview` (tradução fala → fala, gratuito) e as legendas vêm da transcrição da tradução. São duas sessões independentes (uma por sentido) e o áudio traduzido nunca volta ao fluxo de entrada. Se o idioma for o mesmo, a tradução é dispensada. Quando a conexão cai (a Live API encerra conexões a cada ~10 min), o navegador pede um novo token e reconecta sozinho, até 3 vezes seguidas.
 - **Credenciais:** o navegador pede `POST /api/calls/translation-session`; o servidor (autenticado, com rate limit, só para participantes de chamada ativa) emite um token efêmero do Gemini: uso único, 1 minuto para abrir a sessão, 30 minutos de validade, com modelo e idioma de destino travados. A chave permanente (`GEMINI_API_KEY`) fica só no servidor (`src/lib/gemini/server.ts`).
