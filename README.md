@@ -91,3 +91,7 @@ Câmera e microfone só funcionam em HTTPS (ou em `localhost`, só na sua máqui
 4. Ao terminar, feche os dois terminais: o link deixa de existir.
 
 Uso de redes diferentes (4G, outro Wi-Fi) exige servidor TURN, senão a chamada pode não conectar. Configure `CLOUDFLARE_TURN_KEY_ID` e `CLOUDFLARE_TURN_API_TOKEN` (ou `ICE_SERVERS`) no `.env.local` e reinicie. Sem `SUPABASE_SERVICE_ROLE_KEY`, o chat traduz na hora mas não guarda a tradução.
+
+## Escala e estabilidade
+
+Leia `ESCALABILIDADE.md` (limites dos serviços, contas de capacidade, checklist antes de abrir para muita gente). Em resumo: `GET /api/health` serve de monitor (200 ou 503), as migrations `0002` a `0004` precisam estar aplicadas, e o limite de uso, os índices e a proteção contra abuso vêm na `0004`.

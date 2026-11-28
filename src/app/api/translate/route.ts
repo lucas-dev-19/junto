@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { translateRequestSchema } from "@/lib/validation";
-import { rateLimit } from "@/lib/rate-limit";
+import { limitHit } from "@/lib/rate-limit";
 import { getTextProvider, TranslationUnavailableError, type TranslationErrorReason } from "@/lib/translation";
 
 export async function POST(req: Request) {
@@ -9,7 +9,7 @@ export async function POST(req: Request) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
-  const rl = rateLimit(`translate:${user.id}`, 60, 60_000);
+  const rl = await limitHit(supabase, { bucket: "translate", localKey: `translate:${user.id}`, limit: 60, windowSec: 60 });
   if (!rl.ok) return NextResponse.json({ error: "rate_limited" }, { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } });
 
   const parsed = translateRequestSchema.safeParse(await req.json().catch(() => null));

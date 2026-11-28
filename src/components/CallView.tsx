@@ -58,6 +58,7 @@ export function CallView({ callId, conversationId, meId, isCaller, initialStatus
     if (ended0) return;
     let cancelled = false, finished = false, subscribed = false, groupMode = false;
     let videoTrack: MediaStreamTrack | null = null, myStream: MediaStream | null = null;
+    let autoCam = false;
     let camSource: MediaStreamTrack | null = null, flipper: { stop(): void } | null = null;
     let aloneTimer: ReturnType<typeof setTimeout> | undefined;
     let iceServers: RTCIceServer[] = [{ urls: "stun:stun.l.google.com:19302" }];
@@ -157,7 +158,7 @@ export function CallView({ callId, conversationId, meId, isCaller, initialStatus
       pc.onicecandidate = (e) => { if (e.candidate) void send("ice", id, e.candidate.toJSON()); };
       pc.ontrack = (e) => {
         if (e.track.kind === "video") {
-          patch(id, { video: new MediaStream([e.track]) });
+          patch(id, { video: new MediaStream([e.track]), ...(e.track.muted ? {} : { camera: true }) });
           // Reforço da sinalização "camera": se os quadros pararem ou voltarem, a tela acompanha.
           e.track.onunmute = () => patch(id, { camera: true });
           e.track.onmute = () => patch(id, { camera: false });
@@ -243,7 +244,7 @@ export function CallView({ callId, conversationId, meId, isCaller, initialStatus
       hangup: () => { void finish(true); },
       invited: () => { groupMode = true; },
       languageChanged: () => {
-        if (subscribed) void channel.track({ lang: myLangRef.current, sid });
+        if (subscribed) void channel.track({ lang: myLangRef.current, sid, video: startVideoRef.current });
         rts.forEach(syncTranslation);
       },
     };
@@ -287,7 +288,7 @@ export function CallView({ callId, conversationId, meId, isCaller, initialStatus
           removePeer(payload.from);
         })
         .on("presence", { event: "sync" }, () => {
-          const state = channel.presenceState<{ lang?: string; sid?: string }>();
+          const state = channel.presenceState<{ lang?: string; sid?: string; video?: boolean }>();
           for (const id of Object.keys(state).filter((k) => k !== meId)) {
             const meta = state[id]?.[0];
             void (async () => {
@@ -296,6 +297,8 @@ export function CallView({ callId, conversationId, meId, isCaller, initialStatus
               rt = rt ?? (await ensurePeer(id) ?? undefined);
               if (!rt) return;
               if (meta?.sid) rt.sid = meta.sid;
+              // Chamada de vídeo iniciada por outra pessoa: liga a minha câmera também (uma vez; dá para desligar no botão).
+              if (meta?.video && !autoCam && !camSource && !startVideoRef.current) { autoCam = true; void setCamera(true); }
               if (meta?.lang && isLanguage(meta.lang) && meta.lang !== rt.lang) { rt.lang = meta.lang; patch(id, { language: meta.lang }); syncTranslation(rt); }
               void maybeOffer(rt);
             })();
@@ -308,7 +311,7 @@ export function CallView({ callId, conversationId, meId, isCaller, initialStatus
         .subscribe(async (s) => {
           if (s !== "SUBSCRIBED") return;
           subscribed = true;
-          await channel.track({ lang: myLangRef.current, sid });
+          await channel.track({ lang: myLangRef.current, sid, video: startVideoRef.current });
           announceCamera();
         });
 
@@ -374,15 +377,15 @@ export function CallView({ callId, conversationId, meId, isCaller, initialStatus
       <div ref={stageRef} className="relative min-h-0 flex-1">
         {stage.w > 0 && (group ? (
           <div className="absolute inset-0 grid gap-[0.4em] p-[0.4em]" style={{ gridTemplateColumns: `repeat(${grid.cols}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${grid.rows}, minmax(0, 1fr))` }}>
-            {remote.map((p) => <CallTile key={p.id} view={p} myLanguage={myLang} captionsOn={captionsOn} avatarPx={avatarPx} className="rounded-[1em]" />)}
-            <CallTile view={self} self myLanguage={myLang} captionsOn={captionsOn} avatarPx={avatarPx} className="rounded-[1em]" />
+            {remote.map((p) => <CallTile key={p.id} view={p} myLanguage={myLang} captionsOn={captionsOn} avatarPx={avatarPx} className="relative rounded-[1em]" />)}
+            <CallTile view={self} self myLanguage={myLang} captionsOn={captionsOn} avatarPx={avatarPx} className="relative rounded-[1em]" />
           </div>
         ) : (
           <>
             {remote[0] && <CallTile view={remote[0]} myLanguage={myLang} captionsOn={captionsOn} avatarPx={avatarPx} className="absolute inset-0" />}
             {localVideo && (
               <div className="absolute right-[0.8em] top-[2.6em] z-20 h-[11em] w-[8em] overflow-hidden rounded-[1em] shadow-lg ring-2 ring-white/50 sm:h-[12em] sm:w-[9em]">
-                <CallTile view={self} self myLanguage={myLang} captionsOn={false} avatarPx={40} className="h-full w-full [&_p]:hidden" />
+                <CallTile view={self} self myLanguage={myLang} captionsOn={false} avatarPx={40} className="relative h-full w-full [&_p]:hidden" />
               </div>
             )}
           </>

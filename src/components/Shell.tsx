@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
@@ -26,15 +26,34 @@ export function Shell({ me, children }: { me: Profile; children: React.ReactNode
     setPending(count ?? 0);
   }, [supabase, me.id]);
 
+  // Vários eventos seguidos viram uma única recarga.
+  const loadTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const scheduleLoad = useCallback(() => { clearTimeout(loadTimer.current); loadTimer.current = setTimeout(load, 400); }, [load]);
+
   useEffect(() => {
-    load();
-    const ch = supabase.channel(`shell:${me.id}`)
-      .on("postgres_changes", { event: "*", schema: "public", table: "messages" }, load)
-      .on("postgres_changes", { event: "*", schema: "public", table: "conversation_members" }, load)
-      .on("postgres_changes", { event: "*", schema: "public", table: "friendships" }, load)
-      .subscribe((s) => setOnline(s === "SUBSCRIBED"));
+    void load();
+    // Rede de segurança: se algum evento do Realtime se perder, a lista se corrige sozinha em até 60 s (aba visível).
+    const poll = setInterval(() => { if (document.visibilityState === "visible") void load(); }, 60_000);
+    return () => { clearInterval(poll); clearTimeout(loadTimer.current); };
+  }, [load]);
+
+  // Todas as assinaturas são FILTRADAS por algo só meu (meu id ou minhas conversas). Assinar a tabela inteira obrigaria o
+  // Realtime a checar cada mensagem do sistema contra todos os usuários conectados: não escala.
+  const convKey = useMemo(() => convs.map((c) => c.conversation_id).sort().join(","), [convs]);
+  useEffect(() => {
+    const ids = convKey ? convKey.split(",") : [];
+    const pg = "postgres_changes" as const;
+    let ch = supabase.channel(`shell:${me.id}`)
+      .on(pg, { event: "*", schema: "public", table: "conversation_members", filter: `user_id=eq.${me.id}` }, scheduleLoad)
+      .on(pg, { event: "*", schema: "public", table: "friendships", filter: `addressee_id=eq.${me.id}` }, scheduleLoad)
+      .on(pg, { event: "*", schema: "public", table: "friendships", filter: `requester_id=eq.${me.id}` }, scheduleLoad);
+    // O filtro "in" aceita até 100 valores: agrupamos as conversas em blocos de 100 (até 500; além disso vale a recarga periódica).
+    for (let i = 0; i < ids.length && i < 500; i += 100) {
+      ch = ch.on(pg, { event: "INSERT", schema: "public", table: "messages", filter: `conversation_id=in.(${ids.slice(i, i + 100).join(",")})` }, scheduleLoad);
+    }
+    ch.subscribe((st) => setOnline(st === "SUBSCRIBED"));
     return () => { supabase.removeChannel(ch); };
-  }, [supabase, me.id, load]);
+  }, [supabase, me.id, convKey, scheduleLoad]);
 
   const inChat = pathname.startsWith("/c/") || pathname.startsWith("/chamada/");
   const filtered = convs.filter((c) => (c.other_name + c.other_username).toLowerCase().includes(q.toLowerCase()));

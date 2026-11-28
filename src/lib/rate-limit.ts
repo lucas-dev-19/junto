@@ -1,4 +1,5 @@
-// Limitador em memória (janela fixa). Em produção com várias instâncias, troque por Redis/Upstash.
+// Limitador em memória (janela fixa): vale só por instância do servidor. Use `limitHit` (abaixo), que usa o banco
+// (vale para todas as instâncias) e cai neste limitador local se o banco não responder.
 const buckets = new Map<string, { count: number; resetAt: number }>();
 
 export function rateLimit(key: string, limit: number, windowMs: number, now = Date.now()) {
@@ -12,3 +13,19 @@ export function rateLimit(key: string, limit: number, windowMs: number, now = Da
   return { ok: true, remaining: limit - b.count, retryAfterSec: 0 };
 }
 export function _resetRateLimits() { buckets.clear(); }
+
+type RpcClient = { rpc?: (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: unknown }> };
+
+/**
+ * Limite de uso durável: conta no Postgres (função rate_limit_hit, migration 0004), então vale mesmo com várias instâncias.
+ * Se a função ainda não existir ou o banco falhar, usa o limitador local: o app nunca fica fora do ar por causa do limitador.
+ */
+export async function limitHit(supabase: RpcClient, o: { bucket: string; localKey: string; limit: number; windowSec: number }): Promise<{ ok: boolean; retryAfterSec: number }> {
+  try {
+    const { data, error } = await supabase.rpc!("rate_limit_hit", { p_bucket: o.bucket, p_limit: o.limit, p_window_seconds: o.windowSec });
+    const d = data as { ok?: unknown; retry_after?: unknown } | null;
+    if (!error && d && typeof d.ok === "boolean") return { ok: d.ok, retryAfterSec: Number(d.retry_after ?? o.windowSec) || o.windowSec };
+  } catch { /* cai para o limitador local */ }
+  const rl = rateLimit(o.localKey, o.limit, o.windowSec * 1000);
+  return { ok: rl.ok, retryAfterSec: rl.retryAfterSec };
+}

@@ -16,7 +16,11 @@ export type PeerView = {
 
 type Props = { view: PeerView; self?: boolean; myLanguage: string; captionsOn: boolean; avatarPx: number; className?: string };
 
-/** Um quadro de vídeo. Tamanhos em `em`: tudo acompanha a escala definida pela sala. Nunca espelhado. */
+/**
+ * Um quadro de vídeo. Tamanhos em `em`: tudo acompanha a escala definida pela sala. Nunca espelhado.
+ * O posicionamento (`relative` numa grade, `absolute inset-0` em tela cheia) vem de quem usa: o quadro não define o próprio,
+ * porque `relative` e `absolute` na mesma classe brigam e o `relative` vence (o quadro encolhia a altura zero).
+ */
 export function CallTile({ view, self = false, myLanguage, captionsOn, avatarPx, className = "" }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const showVideo = !!view.video && view.camera;
@@ -32,7 +36,7 @@ export function CallTile({ view, self = false, myLanguage, captionsOn, avatarPx,
   const hasText = !!caption || !!source;
   const lang = self ? myLanguage : view.language;
   return (
-    <div className={`relative overflow-hidden bg-[#3d3450] ${view.speaking ? "ring-[0.3em] ring-inset ring-amarelo" : ""} ${className}`}
+    <div className={`overflow-hidden bg-[#3d3450] ${view.speaking ? "ring-[0.3em] ring-inset ring-amarelo" : ""} ${className}`}
       aria-label={self ? "Você" : view.name}>
       {view.video && <video ref={videoRef} autoPlay playsInline muted className={`absolute inset-0 h-full w-full object-cover ${showVideo ? "" : "hidden"}`} />}
       {!showVideo && (
