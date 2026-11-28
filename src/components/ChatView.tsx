@@ -20,6 +20,10 @@ export function ChatView({ conversationId, meId, myLanguage, other }: { conversa
   const [text, setText] = useState(""); const [err, setErr] = useState<string | null>(null);
   const [live, setLive] = useState(false);
   const bottom = useRef<HTMLDivElement>(null);
+  const trRef = useRef(tr); trRef.current = tr;
+  const pulled = useRef(new Set<string>());
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
   const markRead = useCallback(() => {
     supabase.from("conversation_members").update({ last_read_at: new Date().toISOString() }).eq("conversation_id", conversationId).eq("user_id", meId).then(() => {});
@@ -28,16 +32,45 @@ export function ChatView({ conversationId, meId, myLanguage, other }: { conversa
   const requestTranslation = useCallback(async (id: string) => {
     try {
       const r = await fetch("/api/translate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message_id: id }) });
-      const body = (await r.json().catch(() => null)) as { results?: { status: string; reason?: string }[] } | null;
+      const body = (await r.json().catch(() => null)) as { results?: { target_language: string; status: string; reason?: string; translated_text?: string }[] } | null;
+      const mineOk = body?.results?.find((x) => x.target_language === myLanguage && x.status === "ok" && x.translated_text);
+      // Sem chave de serviço no servidor a tradução vem na resposta (não fica gravada): mostramos direto.
+      if (mineOk?.translated_text) { setTr((c) => (c[id]?.status === "ok" ? c : { ...c, [id]: { id: `local-${id}`, message_id: id, target_language: myLanguage, translated_text: mineOk.translated_text!, status: "ok" } })); return; }
       const failed = body?.results?.find((x) => x.status === "failed");
       // O original continua visível; só explicamos, em linguagem simples, por que não houve tradução.
-      if (failed) setErr(translationErrorMessage(failed.reason));
-      else if (r.status === 429) setErr(translationErrorMessage("throttled"));
-      else if (r.status === 503) setErr(translationErrorMessage("not_configured"));
+      if (failed || r.status >= 400) {
+        const reason = failed?.reason ?? (r.status === 429 ? "throttled" : r.status === 503 ? "not_configured" : "unavailable");
+        setErr(translationErrorMessage(reason));
+        setTr((c) => (c[id] ? c : { ...c, [id]: { id: `local-${id}`, message_id: id, target_language: myLanguage, translated_text: null, status: "failed" } }));
+      }
     } catch {
       setErr(translationErrorMessage("network"));
+      setTr((c) => (c[id] ? c : { ...c, [id]: { id: `local-${id}`, message_id: id, target_language: myLanguage, translated_text: null, status: "failed" } }));
     }
-  }, []);
+  }, [myLanguage]);
+
+  // Traduções pendentes: consulta a cada 2 s (até ~40 s). Mais leve para o Realtime do que assinar todas as traduções do idioma.
+  useEffect(() => {
+    const pending = () => msgs.filter((m) => m.sender_id !== meId && m.original_language !== myLanguage && !m.id.startsWith("tmp-") && !trRef.current[m.id]).map((m) => m.id);
+    if (!pending().length) return;
+    let tries = 0;
+    const t = setInterval(async () => {
+      const ids = pending();
+      if (!ids.length || ++tries > 20) { clearInterval(t); return; }
+      const { data } = await supabase.from("message_translations").select("*").in("message_id", ids).eq("target_language", myLanguage);
+      if (data?.length) setTr((cur) => ({ ...cur, ...Object.fromEntries((data as Translation[]).map((x) => [x.message_id, x])) }));
+    }, 2000);
+    return () => clearInterval(t);
+  }, [msgs, meId, myLanguage, supabase]);
+
+  // Quem recebe também pede a tradução se ela não chegou em ~2,5 s (o remetente pode ter fechado a página).
+  useEffect(() => {
+    for (const m of msgs) {
+      if (m.sender_id === meId || m.original_language === myLanguage || m.id.startsWith("tmp-") || pulled.current.has(m.id) || trRef.current[m.id]) continue;
+      pulled.current.add(m.id);
+      setTimeout(() => { if (alive.current && !trRef.current[m.id]) void requestTranslation(m.id); }, 2500);
+    }
+  }, [msgs, meId, myLanguage, requestTranslation]);
 
   useEffect(() => {
     let cancelled = false;
@@ -53,17 +86,24 @@ export function ChatView({ conversationId, meId, myLanguage, other }: { conversa
       markRead();
     })();
 
+    let wasDown = false;
+    const catchUp = async () => {
+      const { data } = await supabase.from("messages").select("*").eq("conversation_id", conversationId).order("created_at", { ascending: false }).limit(50);
+      if (cancelled || !data) return;
+      setMsgs((cur) => { const have = new Set(cur.map((x) => x.id)); const add = (data as Message[]).filter((x) => !have.has(x.id)).reverse(); return add.length ? [...cur, ...add] : cur; });
+    };
     const ch = supabase.channel(`chat:${conversationId}`)
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages", filter: `conversation_id=eq.${conversationId}` }, (p) => {
         const m = p.new as Message;
         setMsgs((cur) => (cur.some((x) => x.id === m.id) ? cur : [...cur, m]));
         if (m.sender_id !== meId) markRead();
       })
-      .on("postgres_changes", { event: "*", schema: "public", table: "message_translations", filter: `target_language=eq.${myLanguage}` }, (p) => {
-        const t = p.new as Translation;
-        if (t?.message_id) setTr((cur) => ({ ...cur, [t.message_id]: t }));
-      })
-      .subscribe((s) => setLive(s === "SUBSCRIBED"));
+      .subscribe((s) => {
+        setLive(s === "SUBSCRIBED");
+        // Voltou a conectar depois de uma queda: busca o que chegou enquanto estava fora.
+        if (s === "SUBSCRIBED" && wasDown) { void catchUp(); }
+        wasDown = s !== "SUBSCRIBED";
+      });
     return () => { cancelled = true; supabase.removeChannel(ch); };
   }, [supabase, conversationId, meId, myLanguage, markRead]);
 
@@ -78,7 +118,11 @@ export function ChatView({ conversationId, meId, myLanguage, other }: { conversa
     setMsgs((c) => (retry ? c.map((m) => (m.id === tempId ? temp : m)) : [...c, temp]));
     if (!retry) setText("");
     const { data, error } = await supabase.from("messages").insert({ conversation_id: conversationId, sender_id: meId, original_text: parsed.data.text, original_language: myLanguage }).select().single();
-    if (error || !data) { setMsgs((c) => c.map((m) => (m.id === tempId ? { ...m, _status: "failed" } : m))); return; }
+    if (error || !data) {
+      setMsgs((c) => c.map((m) => (m.id === tempId ? { ...m, _status: "failed" } : m)));
+      if (error?.message?.includes("rate_limited")) setErr("Você está enviando mensagens rápido demais. Aguarde alguns segundos.");
+      return;
+    }
     // o evento realtime pode chegar antes do retorno: evitamos duplicar
     setMsgs((c) => { const without = c.filter((m) => m.id !== tempId); return without.some((m) => m.id === data.id) ? without : [...without, data as Message]; });
     void requestTranslation(data.id);
@@ -132,9 +176,10 @@ export function ChatView({ conversationId, meId, myLanguage, other }: { conversa
           return (
             <div key={m.id} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
               <div className={`max-w-[80%] rounded-3xl px-4 py-2.5 ${mine ? "rounded-br-md bg-roxo text-white" : "rounded-bl-md bg-white ring-1 ring-roxo/10"}`}>
+                {/* A mensagem nunca some: enquanto traduz (ou se a tradução falhar), o original aparece. */}
                 {body !== null ? <p className="whitespace-pre-wrap break-words">{body}</p>
-                  : <p className="text-sm italic opacity-70">{t?.status === "failed" ? "Tradução indisponível" : "Traduzindo…"}</p>}
-                {needs && body === null && t?.status === "failed" && <p className="whitespace-pre-wrap break-words mt-1 text-sm opacity-70">{m.original_text}</p>}
+                  : <p className="whitespace-pre-wrap break-words opacity-80">{m.original_text}</p>}
+                {needs && body === null && <p className="mt-1 text-xs italic opacity-70">{t?.status === "failed" ? "Tradução indisponível, mostrando o original" : "Traduzindo…"}</p>}
                 <p className={`mt-1 flex items-center gap-2 text-[11px] ${mine ? "text-white/75" : "text-tinta-suave"}`}>
                   {new Date(m.created_at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}
                   {mine && <span>{m._status === "sending" ? "Enviando…" : m._status === "failed" ? "Falhou" : "Enviado"}</span>}

@@ -79,3 +79,19 @@ RLS em todas as tabelas; conversas só para membros; traduções só gravadas pe
 - **Chamadas WebRTC entre dois navegadores reais** e em celulares: código escrito, não exercitado. Teste em Chrome e Safari/iOS.
 - Critérios de aceitação 1–8 e 10 dependem desses testes manuais; o 9 (sem credenciais expostas) foi verificado no bundle.
 - Melhorias conhecidas: rate limit em memória (use Redis em produção); lista de bloqueados mostra id curto (a RLS oculta o perfil); sem notificação fora do app aberto; sem paginação além das últimas 200 mensagens.
+
+
+## Testar com outras pessoas (temporário, sem publicar)
+
+Câmera e microfone só funcionam em HTTPS (ou em `localhost`, só na sua máquina). Para convidar outras pessoas por alguns minutos, exponha o seu computador com um túnel HTTPS gratuito:
+
+1. `npm run publico` (compila e sobe o app na porta 3000; deixe esse terminal aberto).
+2. Em outro terminal: `winget install Cloudflare.cloudflared` (uma vez) e depois `cloudflared tunnel --url http://localhost:3000`.
+3. O terminal mostra um endereço `https://alguma-coisa.trycloudflare.com`. Mande esse link; cada pessoa cria a conta em `/cadastro` (ou use `npm run contas:teste`).
+4. Ao terminar, feche os dois terminais: o link deixa de existir.
+
+Uso de redes diferentes (4G, outro Wi-Fi) exige servidor TURN, senão a chamada pode não conectar. Configure `CLOUDFLARE_TURN_KEY_ID` e `CLOUDFLARE_TURN_API_TOKEN` (ou `ICE_SERVERS`) no `.env.local` e reinicie. Sem `SUPABASE_SERVICE_ROLE_KEY`, o chat traduz na hora mas não guarda a tradução.
+
+## Escala e estabilidade
+
+Leia `ESCALABILIDADE.md` (limites dos serviços, contas de capacidade, checklist antes de abrir para muita gente). Em resumo: `GET /api/health` serve de monitor (200 ou 503), as migrations `0002` a `0004` precisam estar aplicadas, e o limite de uso, os índices e a proteção contra abuso vêm na `0004`.

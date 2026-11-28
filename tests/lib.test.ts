@@ -9,6 +9,7 @@ import { TRANSLATION_ERROR_MESSAGE, translationErrorMessage } from "@/lib/transl
 import { TranslationUnavailableError } from "@/lib/translation/types";
 import { nextPhase } from "@/lib/call-state";
 import { bestGrid, isSpeaking, languageLine, MAX_CALL_PARTICIPANTS, shouldOffer, uiScale, videoBitrateFor } from "@/lib/call-room";
+import { limitHit } from "@/lib/rate-limit";
 import { cameraErrorMessage, MAX_VIDEO_BITRATE, parseCameraSignal, VIDEO_CONSTRAINTS } from "@/lib/call-media";
 
 describe("validação", () => {
@@ -339,5 +340,67 @@ describe("sala de chamada (grupo)", () => {
     expect(catchUpRate(0.8)).toBe(1.1);
     expect(catchUpRate(1.5)).toBe(1.25);
     expect(catchUpRate(3)).toBe(1.4);
+  });
+});
+
+describe("idiomas", () => {
+  it("inclui o japonês", async () => {
+    const { LANGUAGES, isLanguage, languageName } = await import("@/lib/languages");
+    expect(isLanguage("ja")).toBe(true);
+    expect(languageName("ja")).toBe("Japonês");
+    expect(LANGUAGES.find((l) => l.code === "ja")?.native).toBe("日本語");
+    expect(toLiveLanguageCodeForTest("ja")).toBe("ja");
+  });
+});
+import { toLiveLanguageCode as toLiveLanguageCodeForTest } from "@/lib/gemini/server";
+
+describe("limite de uso durável (limitHit)", () => {
+  beforeEach(() => _resetRateLimits());
+  it("usa a resposta do banco quando ela existe", async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: { ok: false, remaining: 0, retry_after: 7 }, error: null });
+    expect(await limitHit({ rpc }, { bucket: "b", localKey: "k", limit: 1, windowSec: 60 })).toEqual({ ok: false, retryAfterSec: 7 });
+    expect(rpc).toHaveBeenCalledWith("rate_limit_hit", { p_bucket: "b", p_limit: 1, p_window_seconds: 60 });
+  });
+  it("se o banco falhar ou a função não existir, cai no limitador local (o app não para)", async () => {
+    const quebrado = { rpc: vi.fn().mockRejectedValue(new Error("fora do ar")) };
+    const semFuncao = { rpc: vi.fn().mockResolvedValue({ data: null, error: { message: "function not found" } }) };
+    for (const c of [quebrado, semFuncao, {}]) {
+      _resetRateLimits();
+      const o = { bucket: "b", localKey: "k", limit: 2, windowSec: 60 };
+      expect((await limitHit(c, o)).ok).toBe(true);
+      expect((await limitHit(c, o)).ok).toBe(true);
+      expect((await limitHit(c, o)).ok).toBe(false);
+    }
+  });
+});
+
+describe("/api/health", () => {
+  it("200 quando o banco responde; 503 quando não; nunca devolve segredos", async () => {
+    process.env.NEXT_PUBLIC_SUPABASE_URL = "https://x.supabase.co"; process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "anon";
+    process.env.GEMINI_API_KEY = "SEGREDO-GEMINI"; process.env.SUPABASE_SERVICE_ROLE_KEY = "SEGREDO-SERVICO";
+    const { GET } = await import("@/app/api/health/route");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("[]", { status: 200 })));
+    let res = await GET(); const text = await res.text();
+    expect(res.status).toBe(200);
+    expect(JSON.parse(text).checks).toMatchObject({ database: true, gemini_key: true, supabase_service_key: true });
+    expect(text).not.toMatch(/SEGREDO/);
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("timeout")));
+    res = await GET();
+    expect(res.status).toBe(503);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("boom", { status: 502 })));
+    expect((await GET()).status).toBe(503);
+    vi.unstubAllGlobals(); delete process.env.GEMINI_API_KEY; delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+  });
+});
+
+describe("layout da chamada", () => {
+  it("o quadro de vídeo não fixa a própria posição (relative + absolute na mesma classe fazia o vídeo do outro sumir)", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync("src/components/CallTile.tsx", "utf8");
+    const root = /<div className=\{`([^`]*)`\}/.exec(src)?.[1] ?? "";
+    expect(root).not.toMatch(/\b(relative|absolute|fixed)\b/);
+    const view = readFileSync("src/components/CallView.tsx", "utf8");
+    expect(view).toMatch(/className="absolute inset-0"/); // tela cheia do outro
+    expect(view).toMatch(/className="relative rounded-\[1em\]"/); // células da grade
   });
 });

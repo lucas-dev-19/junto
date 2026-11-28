@@ -13,6 +13,7 @@ const ICONS = {
   camOff: <><rect x="3" y="6" width="12" height="12" rx="2" /><path d="M15 10l6-3v10l-6-3z" />{SLASH}</>,
   cc: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M10 10a2 2 0 1 0 0 4M17 10a2 2 0 1 0 0 4" /></>,
   globe: <><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c3.500 3.500 3.500 14.500 0 18M12 3c-3.500 3.500-3.500 14.500 0 18" /></>,
+  flip: <path d="M12 3v18M8 7l-5 5 5 5V7zM16 7l5 5-5 5V7z" />,
   add: <><circle cx="10" cy="8" r="4" /><path d="M3 20c0-4 3-6 7-6s7 2 7 6M19 8v6M16 11h6" /></>,
   end: <path d="M3 15c5-5 13-5 18 0l-2 3-3-1.500V14a10 10 0 0 0-8 0v2.500L5 18z" />,
 } as const;
@@ -33,8 +34,8 @@ function RailButton({ label, icon, active = false, danger = false, disabled = fa
 }
 
 type Props = {
-  muted: boolean; cameraOn: boolean; cameraBusy: boolean; captionsOn: boolean; language: string; canInvite: boolean;
-  onMute(): void; onCamera(): void; onCaptions(): void; onLanguage(): void; onInvite(): void; onHangup(): void;
+  muted: boolean; cameraOn: boolean; cameraBusy: boolean; captionsOn: boolean; flip: boolean; language: string; canInvite: boolean;
+  onMute(): void; onCamera(): void; onFlip(): void; onCaptions(): void; onLanguage(): void; onInvite(): void; onHangup(): void;
 };
 
 /** Barra lateral flutuante (lado esquerdo, no meio). Tamanhos em `em`: acompanha a escala da sala. */
@@ -43,6 +44,7 @@ export function CallControls(p: Props) {
     <nav aria-label="Controles da chamada" className="absolute left-[0.6em] top-1/2 z-30 flex max-h-[96%] -translate-y-1/2 flex-col gap-[0.6em] overflow-y-auto">
       <RailButton label={p.muted ? "Ativar mic" : "Silenciar"} icon={p.muted ? "micOff" : "mic"} active={p.muted} onClick={p.onMute} />
       <RailButton label="Câmera" icon={p.cameraOn ? "cam" : "camOff"} active={p.cameraOn} disabled={p.cameraBusy} onClick={p.onCamera} />
+      <RailButton label="Inverter" icon="flip" active={p.flip} disabled={!p.cameraOn} onClick={p.onFlip} />
       <RailButton label="Legendas" icon="cc" active={p.captionsOn} onClick={p.onCaptions} />
       <RailButton label={`Idioma ${p.language.toUpperCase()}`} icon="globe" onClick={p.onLanguage} />
       <RailButton label="Adicionar" icon="add" disabled={!p.canInvite} onClick={p.onInvite} />

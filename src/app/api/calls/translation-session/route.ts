@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { callSessionSchema } from "@/lib/validation";
-import { rateLimit } from "@/lib/rate-limit";
+import { limitHit } from "@/lib/rate-limit";
 import { classifyGeminiError, createLiveTranslationToken, getGeminiApiKey } from "@/lib/gemini/server";
 import type { TranslationErrorReason } from "@/lib/translation/errors";
 
@@ -20,7 +20,7 @@ export async function POST(req: Request) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
-  const rl = rateLimit(`call-session:${user.id}`, 30, 60_000);
+  const rl = await limitHit(supabase, { bucket: "call-session", localKey: `call-session:${user.id}`, limit: 30, windowSec: 60 });
   if (!rl.ok) return NextResponse.json({ error: "rate_limited", reason: "throttled" }, { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } });
 
   const parsed = callSessionSchema.safeParse(await req.json().catch(() => null));

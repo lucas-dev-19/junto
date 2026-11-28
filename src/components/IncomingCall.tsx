@@ -30,13 +30,26 @@ export function IncomingCall({ me, onAccepted }: { me: Profile; onAccepted(id: s
         const { data } = await supabase.from("profiles").select("display_name, avatar_color").eq("id", row.invited_by).single();
         setCall({ id: row.call_id, name: data?.display_name ?? "Alguém", color: data?.avatar_color ?? "#8263DC", invite: true });
       })
-      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "calls" }, (p) => {
-        const row = p.new as { id: string; status: string };
-        if (row.status === "ended" || row.status === "missed" || row.status === "declined") setCall((c) => (c && c.id === row.id && c.invite ? null : c));
-      })
       .subscribe();
-    return () => { supabase.removeChannel(ch); supabase.removeChannel(inv); };
+    // Rede de segurança: se o Realtime perder o aviso (queda de conexão), uma consulta leve a cada 15 s (aba visível) acha a chamada tocando.
+    const poll = setInterval(async () => {
+      if (document.visibilityState !== "visible") return;
+      const since = new Date(Date.now() - 40_000).toISOString();
+      const { data } = await supabase.from("calls").select("id, caller_id").eq("callee_id", me.id).eq("status", "ringing").gt("created_at", since).limit(1);
+      const row = data?.[0];
+      if (!row) return;
+      const { data: p } = await supabase.from("profiles").select("display_name, avatar_color").eq("id", row.caller_id).single();
+      setCall((c) => c ?? { id: row.id, name: p?.display_name ?? "Alguém", color: p?.avatar_color ?? "#8263DC", invite: false });
+    }, 15_000);
+    return () => { clearInterval(poll); supabase.removeChannel(ch); supabase.removeChannel(inv); };
   }, [supabase, me.id]);
+
+  // Convite parado some sozinho depois de 45 s (não dá para saber, sem assinar todas as chamadas, se ela já terminou).
+  useEffect(() => {
+    if (!call?.invite) return;
+    const t = setTimeout(() => setCall((c) => (c && c.invite && c.id === call.id ? null : c)), 45_000);
+    return () => clearTimeout(t);
+  }, [call]);
 
   if (!call) return null;
   const answer = async (accept: boolean) => {

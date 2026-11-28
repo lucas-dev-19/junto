@@ -1,0 +1,28 @@
+# Verifica o site a cada 6 horas e avisa (falha visível em Actions) se o banco estiver fora do ar.
+# Também gera atividade no Supabase, o que ajuda o plano gratuito a não pausar por inatividade.
+# Para ativar: Settings > Secrets and variables > Actions > Variables > crie SITE_URL (ex.: https://seu-site.vercel.app).
+name: Saúde do site
+
+on:
+  schedule:
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  saude:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Consultar /api/health
+        env:
+          SITE_URL: ${{ vars.SITE_URL }}
+        run: |
+          if [ -z "$SITE_URL" ]; then echo "SITE_URL não definida: nada a verificar."; exit 0; fi
+          for i in 1 2 3; do
+            if curl -fsS --max-time 20 "$SITE_URL/api/health"; then echo; exit 0; fi
+            echo "tentativa $i falhou"; sleep 20
+          done
+          echo "::error::O site não respondeu com saúde OK."; exit 1

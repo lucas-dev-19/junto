@@ -162,3 +162,58 @@ describe("chamadas em grupo (0002)", () => {
   });
 });
 
+describe("japonês (0003)", () => {
+  it("aceita ja no perfil, rejeita idioma desconhecido e a migration é idempotente", async () => {
+    const JIRO = "00000000-0000-0000-0000-0000000000a1";
+    await db.exec(`insert into auth.users (id, email, raw_user_meta_data) values ('${JIRO}', 'jiro@x.com', '{"username":"jiro","display_name":"Jiro","primary_language":"ja"}')`);
+    expect((await db.query<{ primary_language: string }>(`select primary_language from profiles where username='jiro'`)).rows[0].primary_language).toBe("ja");
+    await expect(db.query(`update profiles set primary_language='xx' where username='jiro'`)).rejects.toThrow();
+    await db.exec(readFileSync(join(__dirname, "../supabase/migrations/0003.sql"), "utf8"));
+  });
+});
+
+describe("escala e abuso (0004)", () => {
+  const rpc = async (user: string | null, bucket: string, limit: number, win = 60) =>
+    ((await as(user, () => db.query<{ rate_limit_hit: { ok: boolean; remaining: number; retry_after: number } }>(`select rate_limit_hit('${bucket}', ${limit}, ${win})`))) as { rows: { rate_limit_hit: { ok: boolean; remaining: number; retry_after: number } }[] }).rows[0].rate_limit_hit;
+
+  it("limite durável: conta por usuário e por balde, e bloqueia ao passar do limite", async () => {
+    expect((await rpc(LUCAS, "teste", 2)).ok).toBe(true);
+    expect((await rpc(LUCAS, "teste", 2)).ok).toBe(true);
+    const third = await rpc(LUCAS, "teste", 2);
+    expect(third.ok).toBe(false);
+    expect(third.retry_after).toBeGreaterThanOrEqual(1);
+    expect((await rpc(EVA, "teste", 2)).ok).toBe(true); // outro usuário: contagem própria
+    expect((await rpc(LUCAS, "outro", 2)).ok).toBe(true); // outro balde
+  });
+  it("limite durável: sem login ou com balde inválido, recusa", async () => {
+    expect((await rpc(null, "teste", 5)).ok).toBe(false);
+    expect((await rpc(LUCAS, "x".repeat(61), 5)).ok).toBe(false);
+  });
+  it("usuário não lê nem altera a tabela de contagem diretamente", async () => {
+    expect(((await as(LUCAS, () => db.query(`select * from rate_limit_hits`))) as { rows: unknown[] }).rows).toHaveLength(0);
+  });
+  it("bloqueia rajada de mensagens (60 por minuto) direto no banco", async () => {
+    const c = await as(LUCAS, () => db.query<{ start_conversation: string }>(`select start_conversation('${EVA}')`)) as { rows: { start_conversation: string }[] };
+    const conv = c.rows[0].start_conversation;
+    // Carga em massa com o gatilho desligado (só para montar o cenário); depois ele volta a valer.
+    await db.exec(`alter table messages disable trigger guard_messages_rate;
+      insert into messages (conversation_id, sender_id, original_text, original_language)
+      select '${conv}', '${LUCAS}', 'm' || g, 'pt' from generate_series(1, 60) g;
+      alter table messages enable trigger guard_messages_rate;`);
+    await expect(as(LUCAS, () => db.query(`insert into messages (conversation_id, sender_id, original_text, original_language) values ('${conv}','${LUCAS}','a mais','pt')`))).rejects.toThrow(/rate_limited/);
+    // quem não abusou continua enviando
+    await as(EVA, () => db.query(`insert into messages (conversation_id, sender_id, original_text, original_language) values ('${conv}','${EVA}','oi','pt')`));
+  });
+  it("bloqueia rajada de chamadas (10 por minuto)", async () => {
+    const conv = ((await db.query<{ id: string }>(`select id from conversations limit 1`))).rows[0].id;
+    await db.exec(`alter table calls disable trigger guard_calls_rate;
+      insert into calls (conversation_id, caller_id, callee_id, status)
+      select '${conv}', '${LUCAS}', '${EVA}', 'ended' from generate_series(1, 10);
+      alter table calls enable trigger guard_calls_rate;`);
+    await expect(as(LUCAS, () => db.query(`insert into calls (conversation_id, caller_id, callee_id) values ('${conv}','${LUCAS}','${EVA}')`))).rejects.toThrow(/rate_limited/);
+  });
+  it("a migration 0004 pode ser aplicada de novo sem erro", async () => {
+    await db.exec(readFileSync(join(__dirname, "../supabase/migrations/0004.sql"), "utf8"));
+  });
+});
+

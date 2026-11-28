@@ -11,12 +11,16 @@ export type PeerView = {
   conn: "waiting" | "connecting" | "connected" | "lost";
   video: MediaStream | null; camera: boolean;
   translation: TranslationState; speaking: boolean; notice: string | null;
-  caption: { final: string[]; partial: string };
+  caption: { final: string[]; partial: string; source: string }; captionAt: number;
 };
 
 type Props = { view: PeerView; self?: boolean; myLanguage: string; captionsOn: boolean; avatarPx: number; className?: string };
 
-/** Um quadro de vídeo. Tamanhos em `em`: tudo acompanha a escala definida pela sala. Nunca espelhado. */
+/**
+ * Um quadro de vídeo. Tamanhos em `em`: tudo acompanha a escala definida pela sala. Nunca espelhado.
+ * O posicionamento (`relative` numa grade, `absolute inset-0` em tela cheia) vem de quem usa: o quadro não define o próprio,
+ * porque `relative` e `absolute` na mesma classe brigam e o `relative` vence (o quadro encolhia a altura zero).
+ */
 export function CallTile({ view, self = false, myLanguage, captionsOn, avatarPx, className = "" }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const showVideo = !!view.video && view.camera;
@@ -28,9 +32,11 @@ export function CallTile({ view, self = false, myLanguage, captionsOn, avatarPx,
   }, [view.video]);
 
   const caption = [...view.caption.final, view.caption.partial].filter(Boolean).join(" ");
+  const source = view.caption.source.trim();
+  const hasText = !!caption || !!source;
   const lang = self ? myLanguage : view.language;
   return (
-    <div className={`relative overflow-hidden bg-[#3d3450] ${view.speaking ? "ring-[0.3em] ring-inset ring-amarelo" : ""} ${className}`}
+    <div className={`overflow-hidden bg-[#3d3450] ${view.speaking ? "ring-[0.3em] ring-inset ring-amarelo" : ""} ${className}`}
       aria-label={self ? "Você" : view.name}>
       {view.video && <video ref={videoRef} autoPlay playsInline muted className={`absolute inset-0 h-full w-full object-cover ${showVideo ? "" : "hidden"}`} />}
       {!showVideo && (
@@ -46,8 +52,14 @@ export function CallTile({ view, self = false, myLanguage, captionsOn, avatarPx,
         </p>
       )}
       <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 via-black/30 to-transparent px-[0.8em] pb-[0.7em] pt-[2.5em]">
-        {captionsOn && !self && view.translation === "translating" && caption && (
-          <p aria-live="polite" className="mb-[0.5em] rounded-[0.8em] bg-black/55 px-[0.8em] py-[0.45em] text-center text-[1.05em] leading-snug backdrop-blur-sm">{caption}</p>
+        {captionsOn && !self && hasText && (
+          <div aria-live="polite" className="mb-[0.5em] rounded-[0.8em] bg-black/65 px-[0.9em] py-[0.5em] text-center leading-snug backdrop-blur-sm">
+            {caption && <p className="text-[1.2em] font-semibold">{caption}</p>}
+            {source && <p className={`${caption ? "mt-[0.2em] text-[0.8em]" : "text-[1.1em]"} italic text-white/70`}>{caption ? `Disse: ${source}` : source}</p>}
+          </div>
+        )}
+        {captionsOn && !self && !hasText && view.translation === "translating" && (
+          <p className="mb-[0.4em] text-center text-[0.7em] text-white/55">Legendas ligadas · aparecem quando {view.name} falar</p>
         )}
         {!self && view.translation === "unavailable" && view.notice && (
           <p className="mb-[0.4em] text-[0.75em] font-semibold text-amarelo">{view.notice} Você está ouvindo o áudio original.</p>
