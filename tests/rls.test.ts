@@ -1,0 +1,164 @@
+import { describe, it, expect, beforeAll } from "vitest";
+import { PGlite } from "@electric-sql/pglite";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const LUCAS = "00000000-0000-0000-0000-00000000000a";
+const MARIA = "00000000-0000-0000-0000-00000000000b";
+const EVA = "00000000-0000-0000-0000-00000000000c";
+
+let db: PGlite;
+
+async function as(user: string | null, fn: () => Promise<unknown>) {
+  await db.exec(`set role authenticated; select set_config('request.jwt.claim.sub', '${user ?? ""}', false);`);
+  try { return await fn(); } finally { await db.exec("reset role;"); }
+}
+
+beforeAll(async () => {
+  db = new PGlite();
+  // Stub mínimo do que o Supabase fornece.
+  await db.exec(`
+    create role authenticated;
+    create schema auth;
+    create table auth.users (id uuid primary key, email text, raw_user_meta_data jsonb default '{}'::jsonb);
+    create function auth.uid() returns uuid language sql stable as
+      $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+  `);
+  // Aplica TODAS as migrations em ordem, como o scripts/migrar.sh faz no Supabase.
+  const dir = join(__dirname, "../supabase/migrations");
+  for (const f of readdirSync(dir).filter((n) => /^\d{4}\.sql$/.test(n)).sort()) await db.exec(readFileSync(join(dir, f), "utf8"));
+  await db.exec(`grant usage on schema public to authenticated; grant all on all tables in schema public to authenticated;
+    grant usage on schema auth to authenticated;`);
+  await db.exec(`
+    insert into auth.users (id, email, raw_user_meta_data) values
+      ('${LUCAS}', 'lucas@x.com', '{"username":"lucas","display_name":"Lucas","primary_language":"pt"}'),
+      ('${MARIA}', 'maria@x.com', '{"username":"maria","display_name":"María","primary_language":"es"}'),
+      ('${EVA}',  'eva@x.com',   '{"username":"eva","display_name":"Eva","primary_language":"en"}');
+  `);
+});
+
+describe("migração + RLS", () => {
+  it("cria perfis automaticamente com idioma principal", async () => {
+    const r = await db.query<{ primary_language: string }>("select primary_language from profiles where username='maria'");
+    expect(r.rows[0].primary_language).toBe("es");
+  });
+
+  it("não permite iniciar conversa sem amizade", async () => {
+    await expect(as(LUCAS, () => db.query(`select start_conversation('${MARIA}')`))).rejects.toThrow(/not friends/);
+  });
+
+  let conv: string;
+  it("amizade: pedido, aceite pelo destinatário e conversa", async () => {
+    await as(LUCAS, () => db.query(`insert into friendships (requester_id, addressee_id) values ('${LUCAS}','${MARIA}')`));
+    // o solicitante não pode se auto-aceitar
+    const self = await as(LUCAS, () => db.query(`update friendships set status='accepted' returning id`)) as { rows: unknown[] };
+    expect(self.rows).toHaveLength(0);
+    const ok = await as(MARIA, () => db.query(`update friendships set status='accepted' returning id`)) as { rows: unknown[] };
+    expect(ok.rows).toHaveLength(1);
+    const r = await as(LUCAS, () => db.query<{ start_conversation: string }>(`select start_conversation('${MARIA}')`)) as { rows: { start_conversation: string }[] };
+    conv = r.rows[0].start_conversation;
+    const again = await as(MARIA, () => db.query<{ start_conversation: string }>(`select start_conversation('${LUCAS}')`)) as { rows: { start_conversation: string }[] };
+    expect(again.rows[0].start_conversation).toBe(conv);
+  });
+
+  it("mensagens: membros enviam e leem; estranhos não veem nem enviam", async () => {
+    await as(LUCAS, () => db.query(`insert into messages (conversation_id, sender_id, original_text, original_language) values ('${conv}','${LUCAS}','Olá, tudo bem?','pt')`));
+    const maria = await as(MARIA, () => db.query(`select original_text from messages`)) as { rows: unknown[] };
+    expect(maria.rows).toHaveLength(1);
+    const eva = await as(EVA, () => db.query(`select * from messages`)) as { rows: unknown[] };
+    expect(eva.rows).toHaveLength(0);
+    await expect(as(EVA, () => db.query(`insert into messages (conversation_id, sender_id, original_text, original_language) values ('${conv}','${EVA}','oi','en')`))).rejects.toThrow();
+    await expect(as(MARIA, () => db.query(`insert into messages (conversation_id, sender_id, original_text, original_language) values ('${conv}','${LUCAS}','falso','es')`))).rejects.toThrow();
+  });
+
+  it("traduções: usuário comum não consegue inserir; original permanece", async () => {
+    const m = await db.query<{ id: string }>(`select id from messages limit 1`);
+    await expect(as(MARIA, () => db.query(`insert into message_translations (message_id, target_language, translated_text, provider) values ('${m.rows[0].id}','es','Hola','x')`))).rejects.toThrow();
+    await db.query(`insert into message_translations (message_id, target_language, translated_text, provider) values ('${m.rows[0].id}','es','Hola, ¿todo bien?','test')`);
+    const maria = await as(MARIA, () => db.query(`select t.translated_text, m.original_text from message_translations t join messages m on m.id = t.message_id`)) as { rows: { translated_text: string; original_text: string }[] };
+    expect(maria.rows[0]).toEqual({ translated_text: "Hola, ¿todo bien?", original_text: "Olá, tudo bem?" });
+    const eva = await as(EVA, () => db.query(`select * from message_translations`)) as { rows: unknown[] };
+    expect(eva.rows).toHaveLength(0);
+  });
+
+  it("não lidas na sidebar", async () => {
+    const r = await as(MARIA, () => db.query<{ unread: string }>(`select unread from conversation_overview()`)) as { rows: { unread: string }[] };
+    // last_read_at foi definido na criação, antes da mensagem
+    expect(Number(r.rows[0].unread)).toBe(1);
+  });
+
+  it("bloqueio impede novas mensagens", async () => {
+    await as(MARIA, () => db.query(`insert into blocks (blocker_id, blocked_id) values ('${MARIA}','${LUCAS}')`));
+    await expect(as(LUCAS, () => db.query(`insert into messages (conversation_id, sender_id, original_text, original_language) values ('${conv}','${LUCAS}','oi?','pt')`))).rejects.toThrow();
+  });
+
+  it("convite por link cria amizade aceita", async () => {
+    const inv = await as(EVA, () => db.query<{ code: string }>(`insert into invites (inviter_id) values ('${EVA}') returning code`)) as { rows: { code: string }[] };
+    await as(LUCAS, () => db.query(`select accept_invite('${inv.rows[0].code}')`));
+    const f = await db.query<{ status: string }>(`select status from friendships where requester_id='${EVA}' and addressee_id='${LUCAS}'`);
+    expect(f.rows[0].status).toBe("accepted");
+  });
+});
+
+describe("chamadas em grupo (0002)", () => {
+  const DANI = "00000000-0000-0000-0000-00000000000d";
+  const FRAN = "00000000-0000-0000-0000-00000000000e";
+  const GINA = "00000000-0000-0000-0000-00000000000f";
+  let call: string;
+  const q = <T = unknown>(user: string, sql: string) => as(user, () => db.query<T>(sql)) as Promise<{ rows: T[] }>;
+
+  beforeAll(async () => {
+    await db.exec(`insert into auth.users (id, email, raw_user_meta_data) values
+      ('${DANI}', 'dani@x.com', '{"username":"dani","display_name":"Dani"}'),
+      ('${FRAN}', 'fran@x.com', '{"username":"fran","display_name":"Fran"}'),
+      ('${GINA}', 'gina@x.com', '{"username":"gina","display_name":"Gina"}');
+      insert into friendships (requester_id, addressee_id, status) values
+        ('${EVA}','${DANI}','accepted'), ('${EVA}','${FRAN}','accepted'), ('${EVA}','${GINA}','accepted'),
+        ('${EVA}','${MARIA}','accepted'), ('${GINA}','${FRAN}','accepted');`);
+    const c = await q<{ start_conversation: string }>(LUCAS, `select start_conversation('${EVA}')`);
+    const r = await q<{ id: string }>(LUCAS, `insert into calls (conversation_id, caller_id, callee_id) values ('${c.rows[0].start_conversation}','${LUCAS}','${EVA}') returning id`);
+    call = r.rows[0].id;
+  });
+
+  it("a migration 0002 pode ser aplicada de novo sem erro (idempotente)", async () => {
+    await db.exec(readFileSync(join(__dirname, "../supabase/migrations/0002.sql"), "utf8"));
+  });
+
+  it("só convida quando a chamada está ativa", async () => {
+    await expect(q(EVA, `insert into call_invites (call_id, user_id, invited_by) values ('${call}','${DANI}','${EVA}')`)).rejects.toThrow();
+    await q(EVA, `update calls set status='active' where id='${call}'`);
+  });
+
+  it("estranho não vê nem entra na chamada", async () => {
+    expect((await q(DANI, `select id from calls`)).rows).toHaveLength(0);
+    await expect(q(DANI, `insert into call_participants (call_id, user_id) values ('${call}','${DANI}')`)).rejects.toThrow();
+    await expect(q(GINA, `insert into call_invites (call_id, user_id, invited_by) values ('${call}','${FRAN}','${GINA}')`)).rejects.toThrow();
+  });
+
+  it("membro convida amigo; o convidado passa a ver e entrar na chamada", async () => {
+    await q(EVA, `insert into call_invites (call_id, user_id, invited_by) values ('${call}','${DANI}','${EVA}')`);
+    expect((await q(DANI, `select id from calls`)).rows).toHaveLength(1);
+    await q(DANI, `insert into call_participants (call_id, user_id) values ('${call}','${DANI}')`);
+    expect((await q(LUCAS, `select user_id from call_participants`)).rows.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("não convida quem não é seu amigo nem quem foi bloqueado por alguém da chamada", async () => {
+    // Maria bloqueou o Lucas (que iniciou a chamada)
+    await expect(q(EVA, `insert into call_invites (call_id, user_id, invited_by) values ('${call}','${MARIA}','${EVA}')`)).rejects.toThrow();
+    // Lucas não é amigo da Fran
+    await expect(q(LUCAS, `insert into call_invites (call_id, user_id, invited_by) values ('${call}','${FRAN}','${LUCAS}')`)).rejects.toThrow();
+  });
+
+  it("limita a 4 pessoas (2 convidados além de quem ligou e quem atendeu)", async () => {
+    await q(EVA, `insert into call_invites (call_id, user_id, invited_by) values ('${call}','${FRAN}','${EVA}')`);
+    await expect(q(EVA, `insert into call_invites (call_id, user_id, invited_by) values ('${call}','${GINA}','${EVA}')`)).rejects.toThrow();
+  });
+
+  it("convidado pode recusar; membro encerra; estranho não mexe", async () => {
+    const del = await q(FRAN, `delete from call_invites where user_id='${FRAN}' returning user_id`);
+    expect(del.rows).toHaveLength(1);
+    expect((await q(GINA, `update calls set status='ended' where id='${call}' returning id`)).rows).toHaveLength(0);
+    expect((await q(DANI, `update calls set status='ended' where id='${call}' returning id`)).rows).toHaveLength(1);
+  });
+});
+

@@ -1,0 +1,138 @@
+# Publica o Junto de graça (Vercel Hobby + Supabase Free), sempre nesta ordem:
+#
+#   branch da semana:  verificar -> banco TESTE            (o teste é no localhost, com o Supabase TESTE)
+#   main:              verificar -> origem -> banco TESTE -> banco PRINCIPAL -> site
+#
+# Só a main vai para o site público. Nada chega ao PRINCIPAL sem passar pelo TESTE,
+# e a main só publica commits que vieram de pull request da branch da semana.
+#
+# Segredos (Settings > Secrets and variables > Actions):
+#   VERCEL_TOKEN, VERCEL_ORG_ID, VERCEL_PROJECT_ID
+#   SUPABASE_DB_URL_TESTE, SUPABASE_DB_URL_PRINCIPAL  (string do Session pooler)
+name: Publicar
+
+on:
+  push:
+    branches: [main, "s[1-5]_*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publicar-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+  VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+  VERCEL_TELEMETRY_DISABLED: "1"
+  NEXT_TELEMETRY_DISABLED: "1"
+
+jobs:
+  verificar:
+    name: 1. Verificar
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: https://exemplo.supabase.co
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: chave-publica-de-exemplo
+    steps:
+      - name: Só a main e a branch da semana publicam
+        env:
+          REF: ${{ github.ref_name }}
+        run: |
+          semana='^s[1-5]_(janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)$'
+          if [ "$REF" != "main" ] && ! [[ "$REF" =~ $semana ]]; then
+            echo "::error::A branch '$REF' não publica. Leve as mudanças para a branch da semana."
+            exit 1
+          fi
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: bash scripts/migrar.sh --verificar
+      - run: npm run typecheck
+      - run: npm test
+
+  origem:
+    name: 2. Confirmar que veio da branch da semana
+    needs: verificar
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          semana='^s[1-5]_(janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)$'
+          origem=$(gh api "repos/${{ github.repository }}/commits/${{ github.sha }}/pulls" \
+            --jq '[.[] | select(.base.ref == "main" and .merged_at != null) | .head.ref] | first // ""')
+          if ! [[ "$origem" =~ $semana ]]; then
+            echo "::error::Este commit não chegou à main por pull request da branch da semana. Nada foi publicado no PRINCIPAL."
+            exit 1
+          fi
+          echo "Veio da branch $origem, que já passou pelo TESTE."
+
+  banco-teste:
+    name: 3. Banco TESTE
+    needs: [verificar, origem]
+    if: ${{ !cancelled() && needs.verificar.result == 'success' && needs.origem.result != 'failure' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: banco-teste
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+      - name: Aplicar migrations no TESTE
+        env:
+          DATABASE_URL: ${{ secrets.SUPABASE_DB_URL_TESTE }}
+        run: |
+          if [ -z "$DATABASE_URL" ]; then echo "::error::Falta o segredo SUPABASE_DB_URL_TESTE (veja PUBLICAR.md)."; exit 1; fi
+          command -v psql >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client)
+          bash scripts/migrar.sh
+
+  banco-principal:
+    name: 4. Banco PRINCIPAL
+    needs: banco-teste
+    if: ${{ !cancelled() && needs.banco-teste.result == 'success' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: banco-principal
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+      - name: Aplicar migrations no PRINCIPAL
+        env:
+          DATABASE_URL: ${{ secrets.SUPABASE_DB_URL_PRINCIPAL }}
+        run: |
+          if [ -z "$DATABASE_URL" ]; then echo "::error::Falta o segredo SUPABASE_DB_URL_PRINCIPAL (veja PUBLICAR.md)."; exit 1; fi
+          command -v psql >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client)
+          bash scripts/migrar.sh
+
+  site-principal:
+    name: 5. Site PRINCIPAL
+    needs: banco-principal
+    if: ${{ !cancelled() && needs.banco-principal.result == 'success' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Publicar na Vercel (Production, Supabase PRINCIPAL)
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          if [ -z "$VERCEL_TOKEN" ] || [ -z "$VERCEL_PROJECT_ID" ]; then echo "::error::Faltam os segredos da Vercel (veja PUBLICAR.md)."; exit 1; fi
+          npx --yes vercel@65 pull --yes --environment=production --token="$VERCEL_TOKEN"
+          npx --yes vercel@65 build --prod --token="$VERCEL_TOKEN"
+          url=$(npx --yes vercel@65 deploy --prebuilt --prod --token="$VERCEL_TOKEN")
+          echo "### Site PRINCIPAL publicado: $url" >> "$GITHUB_STEP_SUMMARY"

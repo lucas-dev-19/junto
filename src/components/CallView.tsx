@@ -1,0 +1,384 @@
+"use client";
+import { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { createClient } from "@/lib/supabase/client";
+import type { Profile } from "@/lib/types";
+import { PHASE_LABEL, type CallPhase } from "@/lib/call-state";
+import { openTranslationSession, type TranslationSession } from "@/lib/realtime-translation";
+import { isLanguage } from "@/lib/languages";
+import { cameraErrorMessage, parseCameraSignal, VIDEO_CONSTRAINTS } from "@/lib/call-media";
+import { bestGrid, isSpeaking, MAX_CALL_PARTICIPANTS, shouldOffer, uiScale, videoBitrateFor } from "@/lib/call-room";
+import { CallTile, type PeerView } from "./CallTile";
+import { CallControls, InviteSheet, LanguageSheet } from "./CallControls";
+
+type Props = { callId: string; conversationId: string; meId: string; isCaller: boolean; initialStatus: string; startWithVideo?: boolean; myLanguage: string; myName: string; initialPeers: Profile[] };
+const RING_TIMEOUT_MS = 45_000;
+const ALONE_TIMEOUT_MS = 8_000;
+
+/** Tudo que é "vivo" de uma conexão com uma pessoa (fora do React). */
+type Runtime = {
+  id: string; sid?: string; lang: string; pc: RTCPeerConnection; videoSender: RTCRtpSender;
+  raw: HTMLAudioElement; translated: HTMLAudioElement; pendingIce: RTCIceCandidateInit[];
+  offered: boolean; audioTrack: MediaStreamTrack | null; session: TranslationSession | null; sessionLang: string | null;
+  speaking: boolean; speakTimer?: ReturnType<typeof setInterval>;
+};
+type RoomApi = { setCamera(on: boolean): Promise<void>; languageChanged(): void; hangup(): void; invited(): void };
+
+const emptyCaption = { final: [] as string[], partial: "" };
+
+export function CallView({ callId, conversationId, meId, isCaller, initialStatus, startWithVideo = false, myLanguage, myName, initialPeers }: Props) {
+  const supabase = useMemo(() => createClient(), []);
+  const ended0 = ["ended", "declined", "missed"].includes(initialStatus);
+  const [ended, setEnded] = useState(ended0);
+  const [everConnected, setEverConnected] = useState(false);
+  const [peers, setPeers] = useState<Record<string, PeerView>>({});
+  const [myLang, setMyLang] = useState(myLanguage);
+  const [muted, setMuted] = useState(false);
+  const [captionsOn, setCaptionsOn] = useState(true);
+  const [localVideo, setLocalVideo] = useState<MediaStream | null>(null);
+  const [cameraBusy, setCameraBusy] = useState(false);
+  const [cameraError, setCameraError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [panel, setPanel] = useState<"lang" | "invite" | null>(null);
+  const [invitedCount, setInvitedCount] = useState(0);
+  const [stage, setStage] = useState({ w: 0, h: 0 });
+
+  const stageRef = useRef<HTMLDivElement>(null);
+  const localStream = useRef<MediaStream | null>(null);
+  const runtimes = useRef(new Map<string, Runtime>());
+  const api = useRef<RoomApi>({ setCamera: async () => {}, languageChanged: () => {}, hangup: () => {}, invited: () => {} });
+  const myLangRef = useRef(myLanguage);
+  const startVideoRef = useRef(startWithVideo);
+
+  useEffect(() => {
+    if (ended0) return;
+    let cancelled = false, finished = false, subscribed = false, groupMode = false;
+    let videoTrack: MediaStreamTrack | null = null, myStream: MediaStream | null = null;
+    let aloneTimer: ReturnType<typeof setTimeout> | undefined;
+    let iceServers: RTCIceServer[] = [{ urls: "stun:stun.l.google.com:19302" }];
+    const sid = Math.random().toString(36).slice(2);
+    const rts = runtimes.current;
+    const profiles = new Map<string, Profile>(initialPeers.map((p) => [p.id, p]));
+    const channel = supabase.channel(`call:${callId}`, { config: { presence: { key: meId }, broadcast: { self: false } } });
+
+    const update = (id: string, fn: (v: PeerView) => PeerView) => setPeers((cur) => (cur[id] ? { ...cur, [id]: fn(cur[id]) } : cur));
+    const patch = (id: string, p: Partial<PeerView>) => update(id, (v) => ({ ...v, ...p }));
+    const send = (event: string, to: string | null, data?: unknown) => channel.send({ type: "broadcast", event, payload: { from: meId, to, data } });
+    const announceCamera = () => { if (subscribed) void send("camera", null, { on: !!videoTrack }); };
+
+    const loadProfile = async (id: string): Promise<Profile | null> => {
+      const hit = profiles.get(id); if (hit) return hit;
+      const { data } = await supabase.from("profiles").select("id, username, display_name, primary_language, avatar_color").eq("id", id).maybeSingle();
+      if (data) profiles.set(id, data as Profile);
+      return (data as Profile | null) ?? null;
+    };
+
+    const tuneVideo = async (rt: Runtime) => {
+      try {
+        const params = rt.videoSender.getParameters();
+        if (!params.encodings?.length) return;
+        params.encodings[0].maxBitrate = videoBitrateFor(rts.size);
+        await rt.videoSender.setParameters(params);
+      } catch { /* melhor esforço */ }
+    };
+
+    /** Abre, troca ou fecha a tradução desta pessoa conforme o meu idioma e o dela. */
+    const syncTranslation = (rt: Runtime) => {
+      const want = rt.audioTrack && rt.lang !== myLangRef.current ? myLangRef.current : null;
+      if (rt.sessionLang === want && (want === null || rt.session)) return;
+      if (rt.sessionLang === want && want !== null) return; // sessão já está sendo aberta
+      rt.session?.close(); rt.session = null; rt.sessionLang = want;
+      rt.translated.srcObject = null;
+      if (!want) { patch(rt.id, { translation: "off", caption: emptyCaption, notice: null }); return; }
+      void openTranslationSession({
+        callId, targetLanguage: want, input: rt.audioTrack!,
+        onState: (s) => { if (rt.sessionLang === want) patch(rt.id, { translation: s }); },
+        onError: (m) => { if (rt.sessionLang === want) patch(rt.id, { notice: m }); },
+        onCaption: (text, fin) => { if (rt.sessionLang !== want) return; update(rt.id, (v) => ({ ...v, caption: fin ? { final: [...v.caption.final.slice(-1), text], partial: "" } : { ...v.caption, partial: v.caption.partial + text } })); },
+        onAudio: (s) => { rt.translated.srcObject = s; rt.translated.play().catch(() => {}); },
+      }).then((s) => { if (!s) return; if (finished || rt.sessionLang !== want || rts.get(rt.id) !== rt) s.close(); else rt.session = s; });
+    };
+
+    const watchSpeaking = (rt: Runtime) => {
+      clearInterval(rt.speakTimer);
+      rt.speakTimer = setInterval(() => {
+        const recv = rt.pc.getReceivers().find((r) => r.track.kind === "audio");
+        const level = recv?.getSynchronizationSources?.()[0]?.audioLevel;
+        const now = isSpeaking(level);
+        if (now !== rt.speaking) { rt.speaking = now; patch(rt.id, { speaking: now }); }
+      }, 250);
+    };
+
+    const updateAloneTimer = () => {
+      clearTimeout(aloneTimer);
+      if (groupMode && !finished && rts.size === 0) aloneTimer = setTimeout(() => { void finish(true); }, ALONE_TIMEOUT_MS);
+    };
+
+    const removePeer = (id: string) => {
+      const rt = rts.get(id); if (!rt) return;
+      rts.delete(id);
+      clearInterval(rt.speakTimer);
+      rt.session?.close(); rt.session = null;
+      try { rt.pc.close(); } catch { /* já fechada */ }
+      rt.raw.srcObject = null; rt.translated.srcObject = null;
+      setPeers((cur) => { const next = { ...cur }; delete next[id]; return next; });
+      updateAloneTimer();
+    };
+
+    const ensurePeer = async (id: string): Promise<Runtime | null> => {
+      const hit = rts.get(id); if (hit) return hit;
+      if (finished || cancelled || !localStream.current || rts.size >= MAX_CALL_PARTICIPANTS - 1) return null;
+      const prof = await loadProfile(id);
+      const again = rts.get(id); if (again) return again;
+      if (finished || cancelled || !localStream.current) return null;
+
+      const pc = new RTCPeerConnection({ iceServers });
+      localStream.current.getTracks().forEach((t) => pc.addTrack(t, localStream.current!));
+      // Vídeo sempre negociado (desligado por padrão): ligar a câmera depois é só trocar a faixa.
+      const videoSender = pc.addTransceiver("video", { direction: "sendrecv" }).sender;
+      if (videoTrack) void videoSender.replaceTrack(videoTrack).catch(() => {});
+      const raw = new Audio(); raw.autoplay = true;
+      const translated = new Audio(); translated.autoplay = true;
+      const lang = prof?.primary_language && isLanguage(prof.primary_language) ? prof.primary_language : "pt";
+      const rt: Runtime = { id, lang, pc, videoSender, raw, translated, pendingIce: [], offered: false, audioTrack: null, session: null, sessionLang: null, speaking: false };
+      rts.set(id, rt);
+      if (rts.size >= 2) groupMode = true;
+      clearTimeout(aloneTimer);
+      setPeers((cur) => ({ ...cur, [id]: {
+        id, name: prof?.display_name ?? "Participante", color: prof?.avatar_color ?? "#8263DC", language: lang, conn: "connecting",
+        video: null, camera: false, translation: "off", speaking: false, notice: null, caption: emptyCaption } }));
+
+      pc.onicecandidate = (e) => { if (e.candidate) void send("ice", id, e.candidate.toJSON()); };
+      pc.ontrack = (e) => {
+        if (e.track.kind === "video") {
+          patch(id, { video: new MediaStream([e.track]) });
+          // Reforço da sinalização "camera": se os quadros pararem ou voltarem, a tela acompanha.
+          e.track.onunmute = () => patch(id, { camera: true });
+          e.track.onmute = () => patch(id, { camera: false });
+          return;
+        }
+        rt.audioTrack = e.track;
+        raw.srcObject = new MediaStream([e.track]); raw.play().catch(() => {});
+        syncTranslation(rt); watchSpeaking(rt);
+      };
+      pc.onconnectionstatechange = () => {
+        const s = pc.connectionState;
+        if (s === "connected") { patch(id, { conn: "connected" }); setEverConnected(true); announceCamera(); void tuneVideo(rt); }
+        else if (s === "disconnected") patch(id, { conn: "lost" });
+        else if (s === "failed") {
+          if (rts.size <= 1 && !groupMode) { setError("A conexão caiu."); void finish(true); } else removePeer(id);
+        }
+      };
+      return rt;
+    };
+
+    const flushIce = async (rt: Runtime) => { while (rt.pendingIce.length) await rt.pc.addIceCandidate(rt.pendingIce.shift()!).catch(() => {}); };
+    const maybeOffer = async (rt: Runtime) => {
+      if (rt.offered || !subscribed || !shouldOffer(meId, rt.id)) return;
+      rt.offered = true;
+      try {
+        const offer = await rt.pc.createOffer(); await rt.pc.setLocalDescription(offer);
+        void send("offer", rt.id, { type: offer.type, sdp: offer.sdp });
+      } catch { rt.offered = false; }
+    };
+
+    const setCamera = async (on: boolean) => {
+      if (finished || on === !!videoTrack) return;
+      if (on) {
+        let stream: MediaStream;
+        try { stream = await navigator.mediaDevices.getUserMedia({ video: VIDEO_CONSTRAINTS }); }
+        catch (e) { setCameraError(cameraErrorMessage(e)); return; }
+        if (cancelled || finished) { stream.getTracks().forEach((t) => t.stop()); return; }
+        const track = stream.getVideoTracks()[0];
+        track.onended = () => { if (videoTrack === track) void setCamera(false); }; // câmera desconectada
+        videoTrack = track;
+        await Promise.all([...rts.values()].map((rt) => rt.videoSender.replaceTrack(track).catch(() => {})));
+        setLocalVideo(new MediaStream([track]));
+        setCameraError(null);
+        rts.forEach((rt) => { void tuneVideo(rt); });
+      } else {
+        const track = videoTrack; videoTrack = null;
+        await Promise.all([...rts.values()].map((rt) => rt.videoSender.replaceTrack(null).catch(() => {})));
+        track?.stop();
+        setLocalVideo(null);
+      }
+      announceCamera();
+    };
+
+    const cleanup = () => {
+      clearTimeout(aloneTimer);
+      [...rts.keys()].forEach(removePeer);
+      videoTrack?.stop(); videoTrack = null;
+      myStream?.getTracks().forEach((t) => t.stop());
+      if (localStream.current === myStream) localStream.current = null;
+      supabase.removeChannel(channel);
+    };
+    const finish = async (notify: boolean, status: "ended" | "missed" = "ended") => {
+      if (finished) return; finished = true;
+      setEnded(true); setLocalVideo(null);
+      const othersLeft = rts.size, group = groupMode || rts.size >= 2;
+      if (notify) {
+        await send("hangup", null);
+        // Em chamada de grupo, sair não derruba os outros: a chamada só termina quando o último sai.
+        if (!group || othersLeft === 0) await supabase.from("calls").update({ status, ended_at: new Date().toISOString() }).eq("id", callId).in("status", ["ringing", "active"]);
+      }
+      await supabase.from("call_participants").update({ left_at: new Date().toISOString() }).eq("call_id", callId).eq("user_id", meId);
+      cleanup();
+    };
+
+    api.current = {
+      setCamera,
+      hangup: () => { void finish(true); },
+      invited: () => { groupMode = true; },
+      languageChanged: () => {
+        if (subscribed) void channel.track({ lang: myLangRef.current, sid });
+        rts.forEach(syncTranslation);
+      },
+    };
+
+    (async () => {
+      let stream: MediaStream;
+      try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
+      catch { if (!cancelled) { setError("Permita o acesso ao microfone para fazer chamadas."); await finish(true); } return; }
+      if (cancelled) { stream.getTracks().forEach((t) => t.stop()); return; }
+      myStream = stream; localStream.current = stream;
+
+      await supabase.from("call_participants").upsert({ call_id: callId, user_id: meId }, { onConflict: "call_id,user_id", ignoreDuplicates: true });
+      const ice = await fetch("/api/ice").then((r) => r.json()).catch(() => null);
+      if (ice?.iceServers?.length) iceServers = ice.iceServers;
+      if (startVideoRef.current) await setCamera(true);
+
+      channel
+        .on("broadcast", { event: "offer" }, async ({ payload }) => {
+          if (payload.to !== meId) return;
+          let rt = await ensurePeer(payload.from);
+          if (rt && rt.pc.remoteDescription) { removePeer(payload.from); rt = await ensurePeer(payload.from); } // a pessoa voltou (recarregou a página)
+          if (!rt) return;
+          await rt.pc.setRemoteDescription(payload.data as RTCSessionDescriptionInit); await flushIce(rt);
+          const answer = await rt.pc.createAnswer(); await rt.pc.setLocalDescription(answer);
+          void send("answer", rt.id, { type: answer.type, sdp: answer.sdp });
+        })
+        .on("broadcast", { event: "answer" }, async ({ payload }) => {
+          if (payload.to !== meId) return;
+          const rt = rts.get(payload.from); if (!rt) return;
+          await rt.pc.setRemoteDescription(payload.data as RTCSessionDescriptionInit); await flushIce(rt);
+        })
+        .on("broadcast", { event: "ice" }, async ({ payload }) => {
+          if (payload.to !== meId) return;
+          const rt = await ensurePeer(payload.from); if (!rt) return;
+          if (rt.pc.remoteDescription) await rt.pc.addIceCandidate(payload.data as RTCIceCandidateInit).catch(() => {});
+          else rt.pendingIce.push(payload.data as RTCIceCandidateInit);
+        })
+        .on("broadcast", { event: "camera" }, ({ payload }) => { const c = parseCameraSignal(payload.data); if (c && rts.has(payload.from)) patch(payload.from, { camera: c.on }); })
+        .on("broadcast", { event: "hangup" }, ({ payload }) => {
+          if (!groupMode && rts.size < 2) { void finish(false); return; } // chamada 1:1: quem desliga encerra para os dois
+          removePeer(payload.from);
+        })
+        .on("presence", { event: "sync" }, () => {
+          const state = channel.presenceState<{ lang?: string; sid?: string }>();
+          for (const id of Object.keys(state).filter((k) => k !== meId)) {
+            const meta = state[id]?.[0];
+            void (async () => {
+              let rt = rts.get(id);
+              if (rt && meta?.sid && rt.sid && rt.sid !== meta.sid) { removePeer(id); rt = undefined; } // nova sessão da mesma pessoa
+              rt = rt ?? (await ensurePeer(id) ?? undefined);
+              if (!rt) return;
+              if (meta?.sid) rt.sid = meta.sid;
+              if (meta?.lang && isLanguage(meta.lang) && meta.lang !== rt.lang) { rt.lang = meta.lang; patch(id, { language: meta.lang }); syncTranslation(rt); }
+              void maybeOffer(rt);
+            })();
+          }
+        })
+        .on("postgres_changes", { event: "UPDATE", schema: "public", table: "calls", filter: `id=eq.${callId}` }, (p) => {
+          const st = (p.new as { status: string }).status;
+          if (st === "declined" || st === "ended" || st === "missed") void finish(false);
+        })
+        .subscribe(async (s) => {
+          if (s !== "SUBSCRIBED") return;
+          subscribed = true;
+          await channel.track({ lang: myLangRef.current, sid });
+          announceCamera();
+        });
+
+      if (isCaller && initialStatus === "ringing") {
+        setTimeout(async () => {
+          const { data } = await supabase.from("calls").select("status").eq("id", callId).single();
+          if (!cancelled && data?.status === "ringing") void finish(true, "missed");
+        }, RING_TIMEOUT_MS);
+      }
+    })();
+
+    return () => { cancelled = true; if (!finished) { finished = true; cleanup(); } };
+  }, [supabase, callId, meId, isCaller, initialStatus]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => { myLangRef.current = myLang; api.current.languageChanged(); }, [myLang]);
+  useEffect(() => { localStream.current?.getAudioTracks().forEach((t) => (t.enabled = !muted)); }, [muted]);
+  // O áudio original só é silenciado enquanto a tradução daquela pessoa está ativa ou sendo preparada.
+  useEffect(() => { runtimes.current.forEach((rt, id) => { const t = peers[id]?.translation; rt.raw.muted = t === "connecting" || t === "translating"; }); }, [peers]);
+  useEffect(() => {
+    const el = stageRef.current; if (!el) return;
+    const ro = new ResizeObserver(() => setStage({ w: el.clientWidth, h: el.clientHeight }));
+    ro.observe(el); setStage({ w: el.clientWidth, h: el.clientHeight });
+    return () => ro.disconnect();
+  }, []);
+
+  const live = !ended;
+  // Quem já está na chamada; antes da primeira conexão, mostra também quem foi chamado (quadro aguardando).
+  const remote: PeerView[] = Object.values(peers);
+  if (!everConnected) for (const p of initialPeers) if (!peers[p.id]) remote.push({
+    id: p.id, name: p.display_name, color: p.avatar_color, language: p.primary_language, conn: "waiting", video: null, camera: false,
+    translation: "off", speaking: false, notice: null, caption: emptyCaption });
+  const group = remote.length >= 2;
+  const self: PeerView = { id: meId, name: myName, color: "#8263DC", language: myLang, conn: "connected", video: localVideo, camera: !!localVideo, translation: "off", speaking: false, notice: null, caption: emptyCaption };
+  const total = group ? remote.length + 1 : 1;
+  const grid = bestGrid(total, stage.w, stage.h);
+  const cellW = stage.w / (group ? grid.cols : 1), cellH = stage.h / (group ? grid.rows : 1);
+  const u = uiScale(cellW, cellH);
+  const avatarPx = Math.round(Math.max(48, Math.min(150, Math.min(cellW, cellH) * 0.3)));
+
+  const connectedCount = remote.filter((p) => p.conn === "connected").length;
+  const phase: CallPhase = ended ? "ended"
+    : connectedCount > 0 ? "connected"
+    : everConnected ? "reconnecting"
+    : isCaller && initialStatus === "ringing" && Object.keys(peers).length === 0 ? "ringing" : "connecting";
+  const slotsLeft = Math.max(0, MAX_CALL_PARTICIPANTS - (Object.keys(peers).length + 1) - invitedCount);
+
+  return (
+    <div className="relative flex flex-1 flex-col overflow-hidden bg-tinta text-white" style={{ fontSize: `${16 * u}px` }}>
+      <div ref={stageRef} className="relative min-h-0 flex-1">
+        {stage.w > 0 && (group ? (
+          <div className="absolute inset-0 grid gap-[0.4em] p-[0.4em]" style={{ gridTemplateColumns: `repeat(${grid.cols}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${grid.rows}, minmax(0, 1fr))` }}>
+            {remote.map((p) => <CallTile key={p.id} view={p} myLanguage={myLang} captionsOn={captionsOn} avatarPx={avatarPx} className="rounded-[1em]" />)}
+            <CallTile view={self} self myLanguage={myLang} captionsOn={captionsOn} avatarPx={avatarPx} className="rounded-[1em]" />
+          </div>
+        ) : (
+          <>
+            {remote[0] && <CallTile view={remote[0]} myLanguage={myLang} captionsOn={captionsOn} avatarPx={avatarPx} className="absolute inset-0" />}
+            {localVideo && (
+              <div className="absolute right-[0.8em] top-[2.6em] z-20 h-[11em] w-[8em] overflow-hidden rounded-[1em] shadow-lg ring-2 ring-white/50 sm:h-[12em] sm:w-[9em]">
+                <CallTile view={self} self myLanguage={myLang} captionsOn={false} avatarPx={40} className="h-full w-full [&_p]:hidden" />
+              </div>
+            )}
+          </>
+        ))}
+        <p role="status" className="pointer-events-none absolute left-1/2 top-[0.7em] z-20 -translate-x-1/2 rounded-full bg-black/45 px-[0.9em] py-[0.25em] text-[0.8em] font-semibold backdrop-blur">{PHASE_LABEL[phase]}</p>
+        {(error || cameraError) && <p role="alert" className="absolute inset-x-0 top-[2.6em] z-20 mx-auto w-fit max-w-[80%] rounded-full bg-black/60 px-[1em] py-[0.3em] text-center text-[0.8em] font-semibold text-amarelo">{error ?? cameraError}</p>}
+
+        {live ? (
+          <CallControls muted={muted} cameraOn={!!localVideo} cameraBusy={cameraBusy} captionsOn={captionsOn} language={myLang}
+            canInvite={slotsLeft > 0 && phase === "connected"}
+            onMute={() => setMuted((m) => !m)}
+            onCamera={async () => { setCameraBusy(true); try { await api.current.setCamera(!localVideo); } finally { setCameraBusy(false); } }}
+            onCaptions={() => setCaptionsOn((c) => !c)} onLanguage={() => setPanel("lang")} onInvite={() => setPanel("invite")} onHangup={() => api.current.hangup()} />
+        ) : (
+          <div className="absolute inset-x-0 bottom-[3em] z-30 flex justify-center"><Link href={`/c/${conversationId}`} className="rounded-full bg-roxo px-[1.5em] py-[0.8em] font-bold">Voltar à conversa</Link></div>
+        )}
+        {live && panel === "lang" && <LanguageSheet current={myLang} onPick={(c) => { setMyLang(c); setPanel(null); }} onClose={() => setPanel(null)} />}
+        {live && panel === "invite" && <InviteSheet callId={callId} meId={meId} slotsLeft={slotsLeft}
+          excludeIds={[meId, ...Object.keys(peers), ...initialPeers.map((p) => p.id)]}
+          onInvited={() => { setInvitedCount((n) => n + 1); api.current.invited(); }} onClose={() => setPanel(null)} />}
+      </div>
+      <p className="px-[1em] py-[0.4em] text-center text-[0.7em] text-white/50">Use fones para evitar eco. As chamadas não são gravadas.</p>
+    </div>
+  );
+}

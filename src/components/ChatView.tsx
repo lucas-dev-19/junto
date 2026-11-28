@@ -1,0 +1,159 @@
+"use client";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { createClient } from "@/lib/supabase/client";
+import { messageSchema } from "@/lib/validation";
+import { languageName } from "@/lib/languages";
+import { translationErrorMessage } from "@/lib/translation/errors";
+import type { Message, Profile, Translation } from "@/lib/types";
+import { Avatar, Button } from "./ui";
+
+type Local = Message & { _status?: "sending" | "failed" };
+
+export function ChatView({ conversationId, meId, myLanguage, other }: { conversationId: string; meId: string; myLanguage: string; other: Profile }) {
+  const supabase = useMemo(() => createClient(), []);
+  const router = useRouter();
+  const [msgs, setMsgs] = useState<Local[]>([]);
+  const [tr, setTr] = useState<Record<string, Translation>>({});
+  const [showOrig, setShowOrig] = useState<Set<string>>(new Set());
+  const [text, setText] = useState(""); const [err, setErr] = useState<string | null>(null);
+  const [live, setLive] = useState(false);
+  const bottom = useRef<HTMLDivElement>(null);
+
+  const markRead = useCallback(() => {
+    supabase.from("conversation_members").update({ last_read_at: new Date().toISOString() }).eq("conversation_id", conversationId).eq("user_id", meId).then(() => {});
+  }, [supabase, conversationId, meId]);
+
+  const requestTranslation = useCallback(async (id: string) => {
+    try {
+      const r = await fetch("/api/translate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message_id: id }) });
+      const body = (await r.json().catch(() => null)) as { results?: { status: string; reason?: string }[] } | null;
+      const failed = body?.results?.find((x) => x.status === "failed");
+      // O original continua visível; só explicamos, em linguagem simples, por que não houve tradução.
+      if (failed) setErr(translationErrorMessage(failed.reason));
+      else if (r.status === 429) setErr(translationErrorMessage("throttled"));
+      else if (r.status === 503) setErr(translationErrorMessage("not_configured"));
+    } catch {
+      setErr(translationErrorMessage("network"));
+    }
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const { data } = await supabase.from("messages").select("*").eq("conversation_id", conversationId).order("created_at", { ascending: true }).limit(200);
+      if (cancelled) return;
+      setMsgs((data ?? []) as Message[]);
+      const ids = (data ?? []).map((m) => m.id);
+      if (ids.length) {
+        const { data: t } = await supabase.from("message_translations").select("*").in("message_id", ids).eq("target_language", myLanguage);
+        if (!cancelled) setTr(Object.fromEntries(((t ?? []) as Translation[]).map((x) => [x.message_id, x])));
+      }
+      markRead();
+    })();
+
+    const ch = supabase.channel(`chat:${conversationId}`)
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages", filter: `conversation_id=eq.${conversationId}` }, (p) => {
+        const m = p.new as Message;
+        setMsgs((cur) => (cur.some((x) => x.id === m.id) ? cur : [...cur, m]));
+        if (m.sender_id !== meId) markRead();
+      })
+      .on("postgres_changes", { event: "*", schema: "public", table: "message_translations", filter: `target_language=eq.${myLanguage}` }, (p) => {
+        const t = p.new as Translation;
+        if (t?.message_id) setTr((cur) => ({ ...cur, [t.message_id]: t }));
+      })
+      .subscribe((s) => setLive(s === "SUBSCRIBED"));
+    return () => { cancelled = true; supabase.removeChannel(ch); };
+  }, [supabase, conversationId, meId, myLanguage, markRead]);
+
+  useEffect(() => { bottom.current?.scrollIntoView({ block: "end" }); }, [msgs.length]);
+
+  async function send(e: React.FormEvent, retry?: Local) {
+    e.preventDefault(); setErr(null);
+    const parsed = messageSchema.safeParse({ conversation_id: conversationId, text: retry?.original_text ?? text });
+    if (!parsed.success) return setErr(parsed.error.issues[0].message);
+    const tempId = retry?.id ?? `tmp-${crypto.randomUUID()}`;
+    const temp: Local = { id: tempId, conversation_id: conversationId, sender_id: meId, original_text: parsed.data.text, original_language: myLanguage, created_at: new Date().toISOString(), _status: "sending" };
+    setMsgs((c) => (retry ? c.map((m) => (m.id === tempId ? temp : m)) : [...c, temp]));
+    if (!retry) setText("");
+    const { data, error } = await supabase.from("messages").insert({ conversation_id: conversationId, sender_id: meId, original_text: parsed.data.text, original_language: myLanguage }).select().single();
+    if (error || !data) { setMsgs((c) => c.map((m) => (m.id === tempId ? { ...m, _status: "failed" } : m))); return; }
+    // o evento realtime pode chegar antes do retorno: evitamos duplicar
+    setMsgs((c) => { const without = c.filter((m) => m.id !== tempId); return without.some((m) => m.id === data.id) ? without : [...without, data as Message]; });
+    void requestTranslation(data.id);
+  }
+
+  async function startCall(video = false) {
+    const { data, error } = await supabase.from("calls").insert({ conversation_id: conversationId, caller_id: meId, callee_id: other.id }).select("id").single();
+    if (error || !data) return setErr("Não foi possível iniciar a chamada.");
+    router.push(`/chamada/${data.id}${video ? "?video=1" : ""}`);
+  }
+  async function block() {
+    if (!confirm(`Bloquear ${other.display_name}? Vocês não poderão trocar mensagens nem chamadas.`)) return;
+    const { error } = await supabase.from("blocks").insert({ blocker_id: meId, blocked_id: other.id });
+    setErr(error ? "Não foi possível bloquear." : `${other.display_name} foi bloqueado.`);
+  }
+  async function report() {
+    const reason = prompt("Motivo (spam, harassment, inappropriate, impersonation, other):", "other");
+    if (!reason) return;
+    const { error } = await supabase.from("reports").insert({ reporter_id: meId, reported_id: other.id, reason: reason.trim() });
+    setErr(error ? "Motivo inválido ou erro ao enviar a denúncia." : "Denúncia enviada. Obrigado.");
+  }
+
+  return (
+    <>
+      <header className="flex items-center gap-3 border-b border-roxo/10 bg-white p-3">
+        <Link href="/" className="rounded-full p-2 text-xl md:hidden" aria-label="Voltar">←</Link>
+        <Avatar name={other.display_name} color={other.avatar_color} />
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-extrabold">{other.display_name}</p>
+          <p className="text-xs text-tinta-suave">Fala {languageName(other.primary_language)} · {live ? "conectado" : "reconectando…"}</p>
+        </div>
+        <Button variant="soft" onClick={() => startCall(false)} aria-label="Ligar (voz)">Ligar</Button>
+        <Button variant="primary" onClick={() => startCall(true)} aria-label="Chamada de vídeo">Vídeo</Button>
+        <details className="relative">
+          <summary className="cursor-pointer list-none rounded-full px-3 py-2 text-xl" aria-label="Mais opções">⋯</summary>
+          <div className="absolute right-0 z-10 mt-1 w-44 rounded-2xl bg-white p-1 text-sm font-semibold shadow-lg ring-1 ring-roxo/10">
+            <button onClick={report} className="block w-full rounded-xl px-3 py-2 text-left hover:bg-creme">Denunciar</button>
+            <button onClick={block} className="block w-full rounded-xl px-3 py-2 text-left text-coral hover:bg-creme">Bloquear</button>
+          </div>
+        </details>
+      </header>
+
+      <div className="flex-1 space-y-2 overflow-y-auto p-4" role="log" aria-live="polite">
+        {msgs.length === 0 && <p className="m-auto mt-16 text-center text-tinta-suave">Escreva no seu idioma. {other.display_name} recebe em {languageName(other.primary_language)}.</p>}
+        {msgs.map((m) => {
+          const mine = m.sender_id === meId;
+          const t = tr[m.id];
+          const needs = !mine && m.original_language !== myLanguage;
+          const orig = showOrig.has(m.id);
+          const body = !needs || orig ? m.original_text : t?.status === "ok" && t.translated_text ? t.translated_text : null;
+          return (
+            <div key={m.id} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
+              <div className={`max-w-[80%] rounded-3xl px-4 py-2.5 ${mine ? "rounded-br-md bg-roxo text-white" : "rounded-bl-md bg-white ring-1 ring-roxo/10"}`}>
+                {body !== null ? <p className="whitespace-pre-wrap break-words">{body}</p>
+                  : <p className="text-sm italic opacity-70">{t?.status === "failed" ? "Tradução indisponível" : "Traduzindo…"}</p>}
+                {needs && body === null && t?.status === "failed" && <p className="whitespace-pre-wrap break-words mt-1 text-sm opacity-70">{m.original_text}</p>}
+                <p className={`mt-1 flex items-center gap-2 text-[11px] ${mine ? "text-white/75" : "text-tinta-suave"}`}>
+                  {new Date(m.created_at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}
+                  {mine && <span>{m._status === "sending" ? "Enviando…" : m._status === "failed" ? "Falhou" : "Enviado"}</span>}
+                  {needs && t?.status === "ok" && <button className="font-bold underline" onClick={() => setShowOrig((s) => { const n = new Set(s); n.has(m.id) ? n.delete(m.id) : n.add(m.id); return n; })}>{orig ? "Ver tradução" : "Ver original"}</button>}
+                  {needs && t?.status === "failed" && <button className="font-bold underline" onClick={() => requestTranslation(m.id)}>Tentar de novo</button>}
+                  {mine && m._status === "failed" && <button className="font-bold underline" onClick={(e) => send(e, m)}>Reenviar</button>}
+                </p>
+              </div>
+            </div>
+          );
+        })}
+        <div ref={bottom} />
+      </div>
+
+      {err && <p role="alert" className="px-4 pb-1 text-sm font-semibold text-coral">{err}</p>}
+      <form onSubmit={(e) => send(e)} className="flex gap-2 border-t border-roxo/10 bg-white p-3">
+        <input aria-label="Mensagem" value={text} onChange={(e) => setText(e.target.value)} maxLength={4000} placeholder={`Escreva em ${languageName(myLanguage)}`} className="min-w-0 flex-1 rounded-full bg-creme px-5 py-3 outline-none focus:ring-2 focus:ring-roxo/40" />
+        <Button type="submit" disabled={!text.trim()}>Enviar</Button>
+      </form>
+    </>
+  );
+}
