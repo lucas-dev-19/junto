@@ -404,3 +404,14 @@ describe("layout da chamada", () => {
     expect(view).toMatch(/className="relative rounded-\[1em\]"/); // células da grade
   });
 });
+
+describe("negociação do vídeo (regressão: quem atende não enviava vídeo)", () => {
+  it("só quem oferece cria o transceptor de vídeo; quem atende usa o da oferta", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync("src/components/CallView.tsx", "utf8");
+    expect(src.match(/addTransceiver\(/g)).toHaveLength(1);
+    expect(src.indexOf('addTransceiver("video"')).toBeGreaterThan(src.indexOf("const maybeOffer"));
+    expect(src).toMatch(/getTransceivers\(\)\.find\(\(t\) => t\.receiver\.track\.kind === "video"\)/);
+    expect(src).toMatch(/vt\.direction = "sendrecv"/);
+  });
+});
