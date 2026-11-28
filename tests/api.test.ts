@@ -144,6 +144,21 @@ describe("/api/translate", () => {
     expect((await res.json()).results[0]).toEqual({ target_language: "es", status: "failed", reason: "not_configured" });
     expect(f).not.toHaveBeenCalled();
   });
+  it("sem a chave de serviço do Supabase o chat ainda traduz: devolve o texto a quem pediu, sem gravar", async () => {
+    setupConversation(); serviceRoleConfigured = false;
+    process.env.GEMINI_API_KEY = "AIza-PERMANENTE";
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(json({ candidates: [{ content: { role: "model", parts: [{ text: "Hola, ¿todo bien?" }] }, finishReason: "STOP" }] })));
+    const res = await translatePOST(req({ message_id: MSG }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ results: [{ target_language: "es", status: "ok", translated_text: "Hola, ¿todo bien?" }], persisted: false });
+    expect(upserts).toHaveLength(0);
+  });
+  it("sem a chave de serviço, o remetente não dispara tradução nenhuma", async () => {
+    setupConversation(); serviceRoleConfigured = false; user = { id: "u2" };
+    const f = vi.fn(); vi.stubGlobal("fetch", f);
+    expect(await (await translatePOST(req({ message_id: MSG }))).json()).toEqual({ results: [], persisted: false });
+    expect(f).not.toHaveBeenCalled();
+  });
   it("não retraduz o que já foi traduzido", async () => {
     setupConversation();
     existingTranslation = { status: "ok" };

@@ -23,10 +23,25 @@ export async function POST(req: Request) {
   const targets = [...new Set((members ?? []).filter((m) => m.user_id !== msg.sender_id)
     .map((m) => (m.profiles as unknown as { primary_language: string } | null)?.primary_language).filter((l): l is string => !!l && l !== msg.original_language))];
 
-  let admin;
-  try { admin = createServiceClient(); } catch { return NextResponse.json({ error: "server_not_configured" }, { status: 503 }); }
+  let admin: ReturnType<typeof createServiceClient> | null = null;
+  try { admin = createServiceClient(); } catch { admin = null; }
   const provider = getTextProvider();
-  const results: { target_language: string; status: "ok" | "failed"; reason?: TranslationErrorReason }[] = [];
+  const results: { target_language: string; status: "ok" | "failed"; reason?: TranslationErrorReason; translated_text?: string }[] = [];
+
+  // Sem SUPABASE_SERVICE_ROLE_KEY não dá para gravar a tradução. O chat continua funcionando:
+  // traduzimos só para quem pediu e devolvemos o texto na resposta (não fica salvo; é pedido de novo ao reabrir).
+  if (!admin) {
+    const mine = (members ?? []).find((m) => m.user_id === user.id);
+    const myLang = (mine?.profiles as unknown as { primary_language: string } | null)?.primary_language;
+    if (!myLang || !targets.includes(myLang)) return NextResponse.json({ results: [], persisted: false });
+    try {
+      const r = await provider.translate({ text: msg.original_text, from: msg.original_language, to: myLang });
+      return NextResponse.json({ results: [{ target_language: myLang, status: "ok", translated_text: r.text }], persisted: false });
+    } catch (err) {
+      const reason: TranslationErrorReason = err instanceof TranslationUnavailableError ? err.reason : "unavailable";
+      return NextResponse.json({ results: [{ target_language: myLang, status: "failed", reason }], persisted: false });
+    }
+  }
 
   for (const to of targets) {
     const { data: existing } = await admin.from("message_translations").select("status").eq("message_id", msg.id).eq("target_language", to).maybeSingle();

@@ -11,6 +11,8 @@ export type TranslationSession = { close(): void };
 type Handlers = {
   onState(s: TranslationState): void;
   onCaption(text: string, final: boolean): void;
+  /** Texto do que a pessoa disse, no idioma original (transcrição de entrada). */
+  onSourceCaption?(text: string): void;
   onAudio(stream: MediaStream): void;
   /** Mensagem compreensível quando a tradução falha (sem detalhes técnicos); null limpa. */
   onError?(message: string | null): void;
@@ -170,6 +172,8 @@ export async function openTranslationSession(opts: {
     const c = msg.serverContent;
     if (!c) return;
     for (const part of c.modelTurn?.parts ?? []) if (part.inlineData?.data) play(part.inlineData.data, part.inlineData.mimeType);
+    const src = c.inputTranscription?.text;
+    if (src) opts.onSourceCaption?.(src);
     const t = c.outputTranscription?.text;
     if (t) {
       opts.onCaption(t, false);

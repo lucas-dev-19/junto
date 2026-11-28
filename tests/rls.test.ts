@@ -162,3 +162,13 @@ describe("chamadas em grupo (0002)", () => {
   });
 });
 
+describe("japonês (0003)", () => {
+  it("aceita ja no perfil, rejeita idioma desconhecido e a migration é idempotente", async () => {
+    const JIRO = "00000000-0000-0000-0000-0000000000a1";
+    await db.exec(`insert into auth.users (id, email, raw_user_meta_data) values ('${JIRO}', 'jiro@x.com', '{"username":"jiro","display_name":"Jiro","primary_language":"ja"}')`);
+    expect((await db.query<{ primary_language: string }>(`select primary_language from profiles where username='jiro'`)).rows[0].primary_language).toBe("ja");
+    await expect(db.query(`update profiles set primary_language='xx' where username='jiro'`)).rejects.toThrow();
+    await db.exec(readFileSync(join(__dirname, "../supabase/migrations/0003.sql"), "utf8"));
+  });
+});
+

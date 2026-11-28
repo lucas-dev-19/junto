@@ -341,3 +341,14 @@ describe("sala de chamada (grupo)", () => {
     expect(catchUpRate(3)).toBe(1.4);
   });
 });
+
+describe("idiomas", () => {
+  it("inclui o japonês", async () => {
+    const { LANGUAGES, isLanguage, languageName } = await import("@/lib/languages");
+    expect(isLanguage("ja")).toBe(true);
+    expect(languageName("ja")).toBe("Japonês");
+    expect(LANGUAGES.find((l) => l.code === "ja")?.native).toBe("日本語");
+    expect(toLiveLanguageCodeForTest("ja")).toBe("ja");
+  });
+});
+import { toLiveLanguageCode as toLiveLanguageCodeForTest } from "@/lib/gemini/server";

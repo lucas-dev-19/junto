@@ -1,5 +1,7 @@
 import type { NextConfig } from "next";
 const config: NextConfig = {
+  // Permite abrir o app em desenvolvimento por um túnel temporário (teste com outras pessoas, veja o README).
+  allowedDevOrigins: ["*.trycloudflare.com", "*.ngrok-free.app", "*.ngrok-free.dev", "*.loca.lt"],
   async headers() {
     return [{
       source: "/(.*)",

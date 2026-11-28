@@ -7,6 +7,7 @@ import { PHASE_LABEL, type CallPhase } from "@/lib/call-state";
 import { openTranslationSession, type TranslationSession } from "@/lib/realtime-translation";
 import { isLanguage } from "@/lib/languages";
 import { cameraErrorMessage, parseCameraSignal, VIDEO_CONSTRAINTS } from "@/lib/call-media";
+import { createFlippedTrack } from "@/lib/flip-video";
 import { bestGrid, isSpeaking, MAX_CALL_PARTICIPANTS, shouldOffer, uiScale, videoBitrateFor } from "@/lib/call-room";
 import { CallTile, type PeerView } from "./CallTile";
 import { CallControls, InviteSheet, LanguageSheet } from "./CallControls";
@@ -22,9 +23,10 @@ type Runtime = {
   offered: boolean; audioTrack: MediaStreamTrack | null; session: TranslationSession | null; sessionLang: string | null;
   speaking: boolean; speakTimer?: ReturnType<typeof setInterval>;
 };
-type RoomApi = { setCamera(on: boolean): Promise<void>; languageChanged(): void; hangup(): void; invited(): void };
+type RoomApi = { setCamera(on: boolean): Promise<void>; flipChanged(): void; languageChanged(): void; hangup(): void; invited(): void };
 
-const emptyCaption = { final: [] as string[], partial: "" };
+const emptyCaption = { final: [] as string[], partial: "", source: "" };
+const CAPTION_TTL_MS = 8_000;
 
 export function CallView({ callId, conversationId, meId, isCaller, initialStatus, startWithVideo = false, myLanguage, myName, initialPeers }: Props) {
   const supabase = useMemo(() => createClient(), []);
@@ -37,6 +39,7 @@ export function CallView({ callId, conversationId, meId, isCaller, initialStatus
   const [captionsOn, setCaptionsOn] = useState(true);
   const [localVideo, setLocalVideo] = useState<MediaStream | null>(null);
   const [cameraBusy, setCameraBusy] = useState(false);
+  const [flip, setFlip] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [panel, setPanel] = useState<"lang" | "invite" | null>(null);
@@ -46,7 +49,8 @@ export function CallView({ callId, conversationId, meId, isCaller, initialStatus
   const stageRef = useRef<HTMLDivElement>(null);
   const localStream = useRef<MediaStream | null>(null);
   const runtimes = useRef(new Map<string, Runtime>());
-  const api = useRef<RoomApi>({ setCamera: async () => {}, languageChanged: () => {}, hangup: () => {}, invited: () => {} });
+  const flipRef = useRef(false);
+  const api = useRef<RoomApi>({ setCamera: async () => {}, flipChanged: () => {}, languageChanged: () => {}, hangup: () => {}, invited: () => {} });
   const myLangRef = useRef(myLanguage);
   const startVideoRef = useRef(startWithVideo);
 
@@ -54,6 +58,7 @@ export function CallView({ callId, conversationId, meId, isCaller, initialStatus
     if (ended0) return;
     let cancelled = false, finished = false, subscribed = false, groupMode = false;
     let videoTrack: MediaStreamTrack | null = null, myStream: MediaStream | null = null;
+    let camSource: MediaStreamTrack | null = null, flipper: { stop(): void } | null = null;
     let aloneTimer: ReturnType<typeof setTimeout> | undefined;
     let iceServers: RTCIceServer[] = [{ urls: "stun:stun.l.google.com:19302" }];
     const sid = Math.random().toString(36).slice(2);
@@ -89,12 +94,13 @@ export function CallView({ callId, conversationId, meId, isCaller, initialStatus
       if (rt.sessionLang === want && want !== null) return; // sessão já está sendo aberta
       rt.session?.close(); rt.session = null; rt.sessionLang = want;
       rt.translated.srcObject = null;
-      if (!want) { patch(rt.id, { translation: "off", caption: emptyCaption, notice: null }); return; }
+      if (!want) { patch(rt.id, { translation: "off", caption: emptyCaption, captionAt: 0, notice: null }); return; }
       void openTranslationSession({
         callId, targetLanguage: want, input: rt.audioTrack!,
         onState: (s) => { if (rt.sessionLang === want) patch(rt.id, { translation: s }); },
         onError: (m) => { if (rt.sessionLang === want) patch(rt.id, { notice: m }); },
-        onCaption: (text, fin) => { if (rt.sessionLang !== want) return; update(rt.id, (v) => ({ ...v, caption: fin ? { final: [...v.caption.final.slice(-1), text], partial: "" } : { ...v.caption, partial: v.caption.partial + text } })); },
+        onCaption: (text, fin) => { if (rt.sessionLang !== want) return; update(rt.id, (v) => ({ ...v, captionAt: Date.now(), caption: fin ? { ...v.caption, final: [...v.caption.final.slice(-1), text], partial: "" } : { ...v.caption, partial: v.caption.partial + text } })); },
+        onSourceCaption: (text) => { if (rt.sessionLang !== want) return; update(rt.id, (v) => ({ ...v, captionAt: Date.now(), caption: { ...v.caption, source: (v.caption.source + text).slice(-160) } })); },
         onAudio: (s) => { rt.translated.srcObject = s; rt.translated.play().catch(() => {}); },
       }).then((s) => { if (!s) return; if (finished || rt.sessionLang !== want || rts.get(rt.id) !== rt) s.close(); else rt.session = s; });
     };
@@ -146,7 +152,7 @@ export function CallView({ callId, conversationId, meId, isCaller, initialStatus
       clearTimeout(aloneTimer);
       setPeers((cur) => ({ ...cur, [id]: {
         id, name: prof?.display_name ?? "Participante", color: prof?.avatar_color ?? "#8263DC", language: lang, conn: "connecting",
-        video: null, camera: false, translation: "off", speaking: false, notice: null, caption: emptyCaption } }));
+        video: null, camera: false, translation: "off", speaking: false, notice: null, caption: emptyCaption, captionAt: 0 } }));
 
       pc.onicecandidate = (e) => { if (e.candidate) void send("ice", id, e.candidate.toJSON()); };
       pc.ontrack = (e) => {
@@ -182,33 +188,38 @@ export function CallView({ callId, conversationId, meId, isCaller, initialStatus
       } catch { rt.offered = false; }
     };
 
+    /** Escolhe a faixa que será enviada (câmera crua ou invertida) e a coloca em todas as conexões e no preview. */
+    const publishVideo = async () => {
+      flipper?.stop(); flipper = null;
+      if (camSource && flipRef.current) { const f = createFlippedTrack(camSource); flipper = f; videoTrack = f.track; }
+      else videoTrack = camSource;
+      const track = videoTrack;
+      await Promise.all([...rts.values()].map((rt) => rt.videoSender.replaceTrack(track).catch(() => {})));
+      setLocalVideo(track ? new MediaStream([track]) : null);
+      rts.forEach((rt) => { void tuneVideo(rt); });
+    };
     const setCamera = async (on: boolean) => {
-      if (finished || on === !!videoTrack) return;
+      if (finished || on === !!camSource) return;
       if (on) {
         let stream: MediaStream;
         try { stream = await navigator.mediaDevices.getUserMedia({ video: VIDEO_CONSTRAINTS }); }
         catch (e) { setCameraError(cameraErrorMessage(e)); return; }
         if (cancelled || finished) { stream.getTracks().forEach((t) => t.stop()); return; }
         const track = stream.getVideoTracks()[0];
-        track.onended = () => { if (videoTrack === track) void setCamera(false); }; // câmera desconectada
-        videoTrack = track;
-        await Promise.all([...rts.values()].map((rt) => rt.videoSender.replaceTrack(track).catch(() => {})));
-        setLocalVideo(new MediaStream([track]));
+        track.onended = () => { if (camSource === track) void setCamera(false); }; // câmera desconectada
+        camSource = track;
         setCameraError(null);
-        rts.forEach((rt) => { void tuneVideo(rt); });
       } else {
-        const track = videoTrack; videoTrack = null;
-        await Promise.all([...rts.values()].map((rt) => rt.videoSender.replaceTrack(null).catch(() => {})));
-        track?.stop();
-        setLocalVideo(null);
+        camSource?.stop(); camSource = null;
       }
+      await publishVideo();
       announceCamera();
     };
 
     const cleanup = () => {
       clearTimeout(aloneTimer);
       [...rts.keys()].forEach(removePeer);
-      videoTrack?.stop(); videoTrack = null;
+      flipper?.stop(); flipper = null; camSource?.stop(); camSource = null; videoTrack = null;
       myStream?.getTracks().forEach((t) => t.stop());
       if (localStream.current === myStream) localStream.current = null;
       supabase.removeChannel(channel);
@@ -228,6 +239,7 @@ export function CallView({ callId, conversationId, meId, isCaller, initialStatus
 
     api.current = {
       setCamera,
+      flipChanged: () => { if (camSource) void publishVideo(); },
       hangup: () => { void finish(true); },
       invited: () => { groupMode = true; },
       languageChanged: () => {
@@ -311,6 +323,20 @@ export function CallView({ callId, conversationId, meId, isCaller, initialStatus
     return () => { cancelled = true; if (!finished) { finished = true; cleanup(); } };
   }, [supabase, callId, meId, isCaller, initialStatus]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(() => { try { const v = localStorage.getItem("junto.flip") === "1"; flipRef.current = v; setFlip(v); } catch { /* sem armazenamento */ } }, []);
+  // Legendas somem sozinhas depois de alguns segundos sem fala nova.
+  useEffect(() => {
+    const t = setInterval(() => setPeers((cur) => {
+      const now = Date.now(); let changed = false; const next = { ...cur };
+      for (const [id, v] of Object.entries(cur)) {
+        const c = v.caption;
+        if (v.captionAt && now - v.captionAt > CAPTION_TTL_MS && (c.final.length || c.partial || c.source)) { next[id] = { ...v, caption: emptyCaption }; changed = true; }
+      }
+      return changed ? next : cur;
+    }), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const toggleFlip = () => { const v = !flipRef.current; flipRef.current = v; setFlip(v); try { localStorage.setItem("junto.flip", v ? "1" : "0"); } catch { /* ignore */ } api.current.flipChanged(); };
   useEffect(() => { myLangRef.current = myLang; api.current.languageChanged(); }, [myLang]);
   useEffect(() => { localStream.current?.getAudioTracks().forEach((t) => (t.enabled = !muted)); }, [muted]);
   // O áudio original só é silenciado enquanto a tradução daquela pessoa está ativa ou sendo preparada.
@@ -327,9 +353,9 @@ export function CallView({ callId, conversationId, meId, isCaller, initialStatus
   const remote: PeerView[] = Object.values(peers);
   if (!everConnected) for (const p of initialPeers) if (!peers[p.id]) remote.push({
     id: p.id, name: p.display_name, color: p.avatar_color, language: p.primary_language, conn: "waiting", video: null, camera: false,
-    translation: "off", speaking: false, notice: null, caption: emptyCaption });
+    translation: "off", speaking: false, notice: null, caption: emptyCaption, captionAt: 0 });
   const group = remote.length >= 2;
-  const self: PeerView = { id: meId, name: myName, color: "#8263DC", language: myLang, conn: "connected", video: localVideo, camera: !!localVideo, translation: "off", speaking: false, notice: null, caption: emptyCaption };
+  const self: PeerView = { id: meId, name: myName, color: "#8263DC", language: myLang, conn: "connected", video: localVideo, camera: !!localVideo, translation: "off", speaking: false, notice: null, caption: emptyCaption, captionAt: 0 };
   const total = group ? remote.length + 1 : 1;
   const grid = bestGrid(total, stage.w, stage.h);
   const cellW = stage.w / (group ? grid.cols : 1), cellH = stage.h / (group ? grid.rows : 1);
@@ -365,11 +391,11 @@ export function CallView({ callId, conversationId, meId, isCaller, initialStatus
         {(error || cameraError) && <p role="alert" className="absolute inset-x-0 top-[2.6em] z-20 mx-auto w-fit max-w-[80%] rounded-full bg-black/60 px-[1em] py-[0.3em] text-center text-[0.8em] font-semibold text-amarelo">{error ?? cameraError}</p>}
 
         {live ? (
-          <CallControls muted={muted} cameraOn={!!localVideo} cameraBusy={cameraBusy} captionsOn={captionsOn} language={myLang}
+          <CallControls muted={muted} cameraOn={!!localVideo} cameraBusy={cameraBusy} captionsOn={captionsOn} flip={flip} language={myLang}
             canInvite={slotsLeft > 0 && phase === "connected"}
             onMute={() => setMuted((m) => !m)}
             onCamera={async () => { setCameraBusy(true); try { await api.current.setCamera(!localVideo); } finally { setCameraBusy(false); } }}
-            onCaptions={() => setCaptionsOn((c) => !c)} onLanguage={() => setPanel("lang")} onInvite={() => setPanel("invite")} onHangup={() => api.current.hangup()} />
+            onFlip={toggleFlip} onCaptions={() => setCaptionsOn((c) => !c)} onLanguage={() => setPanel("lang")} onInvite={() => setPanel("invite")} onHangup={() => api.current.hangup()} />
         ) : (
           <div className="absolute inset-x-0 bottom-[3em] z-30 flex justify-center"><Link href={`/c/${conversationId}`} className="rounded-full bg-roxo px-[1.5em] py-[0.8em] font-bold">Voltar à conversa</Link></div>
         )}
