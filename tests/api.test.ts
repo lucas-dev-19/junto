@@ -99,7 +99,7 @@ describe("/api/calls/translation-session", () => {
   });
   it("429 ao exceder o limite de uso", async () => {
     let last = 0;
-    for (let i = 0; i < 12; i++) last = (await sessionPOST(req({ call_id: ID, target_language: "es" }))).status;
+    for (let i = 0; i < 35; i++) last = (await sessionPOST(req({ call_id: ID, target_language: "es" }))).status;
     expect(last).toBe(429);
   });
 });

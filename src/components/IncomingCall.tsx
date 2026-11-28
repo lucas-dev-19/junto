@@ -4,7 +4,7 @@ import { createClient } from "@/lib/supabase/client";
 import type { Profile } from "@/lib/types";
 import { Avatar, Button } from "./ui";
 
-type Incoming = { id: string; caller_id: string; name: string; color: string };
+type Incoming = { id: string; name: string; color: string; invite: boolean };
 
 export function IncomingCall({ me, onAccepted }: { me: Profile; onAccepted(id: string): void }) {
   const supabase = useMemo(() => createClient(), []);
@@ -16,28 +16,46 @@ export function IncomingCall({ me, onAccepted }: { me: Profile; onAccepted(id: s
         const row = p.new as { id: string; caller_id: string; status: string };
         if (row.status !== "ringing") return;
         const { data } = await supabase.from("profiles").select("display_name, avatar_color").eq("id", row.caller_id).single();
-        setCall({ id: row.id, caller_id: row.caller_id, name: data?.display_name ?? "Alguém", color: data?.avatar_color ?? "#8263DC" });
+        setCall({ id: row.id, name: data?.display_name ?? "Alguém", color: data?.avatar_color ?? "#8263DC", invite: false });
       })
       .on("postgres_changes", { event: "UPDATE", schema: "public", table: "calls", filter: `callee_id=eq.${me.id}` }, (p) => {
         const row = p.new as { id: string; status: string };
         setCall((c) => (c && c.id === row.id && row.status !== "ringing" ? null : c));
       })
       .subscribe();
-    return () => { supabase.removeChannel(ch); };
+    // Convites para entrar numa chamada em grupo ficam em canal próprio: se a tabela ainda não existir, as chamadas 1:1 não são afetadas.
+    const inv = supabase.channel(`invites:${me.id}`)
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "call_invites", filter: `user_id=eq.${me.id}` }, async (p) => {
+        const row = p.new as { call_id: string; invited_by: string };
+        const { data } = await supabase.from("profiles").select("display_name, avatar_color").eq("id", row.invited_by).single();
+        setCall({ id: row.call_id, name: data?.display_name ?? "Alguém", color: data?.avatar_color ?? "#8263DC", invite: true });
+      })
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "calls" }, (p) => {
+        const row = p.new as { id: string; status: string };
+        if (row.status === "ended" || row.status === "missed" || row.status === "declined") setCall((c) => (c && c.id === row.id && c.invite ? null : c));
+      })
+      .subscribe();
+    return () => { supabase.removeChannel(ch); supabase.removeChannel(inv); };
   }, [supabase, me.id]);
 
   if (!call) return null;
   const answer = async (accept: boolean) => {
-    const id = call.id; setCall(null);
+    const { id, invite } = call; setCall(null);
+    if (invite) {
+      // O convite continua valendo como acesso à chamada; recusar apaga o convite.
+      if (!accept) await supabase.from("call_invites").delete().eq("call_id", id).eq("user_id", me.id);
+      else onAccepted(id);
+      return;
+    }
     await supabase.from("calls").update(accept ? { status: "active", answered_at: new Date().toISOString() } : { status: "declined", ended_at: new Date().toISOString() }).eq("id", id);
     if (accept) onAccepted(id);
   };
   return (
-    <div role="alertdialog" aria-label="Chamada recebida" className="fixed inset-x-4 top-4 z-50 mx-auto flex max-w-md items-center gap-3 rounded-3xl bg-tinta p-4 text-white shadow-xl">
+    <div role="alertdialog" aria-label={call.invite ? "Convite para chamada" : "Chamada recebida"} className="fixed inset-x-4 top-4 z-50 mx-auto flex max-w-md items-center gap-3 rounded-3xl bg-tinta p-4 text-white shadow-xl">
       <span className="pulso rounded-full"><Avatar name={call.name} color={call.color} size={48} /></span>
-      <div className="flex-1"><p className="font-extrabold">{call.name}</p><p className="text-sm text-white/70">Chamada recebida</p></div>
+      <div className="flex-1"><p className="font-extrabold">{call.name}</p><p className="text-sm text-white/70">{call.invite ? "te convidou para uma chamada" : "Chamada recebida"}</p></div>
       <Button variant="danger" onClick={() => answer(false)}>Recusar</Button>
-      <Button onClick={() => answer(true)}>Atender</Button>
+      <Button onClick={() => answer(true)}>{call.invite ? "Entrar" : "Atender"}</Button>
     </div>
   );
 }

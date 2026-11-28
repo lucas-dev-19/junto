@@ -4,10 +4,11 @@ import { rateLimit, _resetRateLimits } from "@/lib/rate-limit";
 import { targetLanguagesFor } from "@/lib/languages";
 import { GeminiTextProvider } from "@/lib/translation/gemini-text";
 import { classifyGeminiError, createLiveTranslationToken, getGeminiApiKey, toLiveLanguageCode } from "@/lib/gemini/server";
-import { CaptionAccumulator, Pcm16Downsampler, base64ToPcm16, classifyLiveClose, int16ToBase64, parsePcmRate, pcm16ToFloat32 } from "@/lib/gemini/live-audio";
+import { catchUpRate, CaptionAccumulator, Pcm16Downsampler, base64ToPcm16, classifyLiveClose, int16ToBase64, parsePcmRate, pcm16ToFloat32 } from "@/lib/gemini/live-audio";
 import { TRANSLATION_ERROR_MESSAGE, translationErrorMessage } from "@/lib/translation/errors";
 import { TranslationUnavailableError } from "@/lib/translation/types";
 import { nextPhase } from "@/lib/call-state";
+import { bestGrid, isSpeaking, languageLine, MAX_CALL_PARTICIPANTS, shouldOffer, uiScale, videoBitrateFor } from "@/lib/call-room";
 import { cameraErrorMessage, MAX_VIDEO_BITRATE, parseCameraSignal, VIDEO_CONSTRAINTS } from "@/lib/call-media";
 
 describe("validação", () => {
@@ -289,5 +290,54 @@ describe("mídia da chamada (vídeo)", () => {
   it("limita resolução e bitrate para caber na cota gratuita", () => {
     expect(VIDEO_CONSTRAINTS.facingMode).toBe("user");
     expect(MAX_VIDEO_BITRATE).toBeLessThanOrEqual(1_000_000);
+  });
+});
+
+describe("sala de chamada (grupo)", () => {
+  it("só um lado faz a oferta WebRTC", () => {
+    expect(shouldOffer("a", "b")).toBe(true);
+    expect(shouldOffer("b", "a")).toBe(false);
+  });
+  it("divide os vídeos em células iguais, sem sobrar linha vazia à toa", () => {
+    expect(bestGrid(1, 1280, 720)).toEqual({ cols: 1, rows: 1 });
+    expect(bestGrid(2, 1280, 720)).toEqual({ cols: 2, rows: 1 });
+    expect(bestGrid(2, 390, 800)).toEqual({ cols: 1, rows: 2 });
+    expect(bestGrid(4, 1280, 720)).toEqual({ cols: 2, rows: 2 });
+    const g3 = bestGrid(3, 1280, 720);
+    expect(g3.cols * g3.rows).toBeGreaterThanOrEqual(3);
+    expect(bestGrid(3, 0, 0).cols).toBeGreaterThan(0);
+    expect(MAX_CALL_PARTICIPANTS).toBe(4);
+  });
+  it("botões encolhem quando a sala enche e crescem quando o vídeo é grande", () => {
+    const grande = uiScale(1280, 720), medio = uiScale(640, 360), pequeno = uiScale(300, 170);
+    expect(grande).toBeGreaterThan(medio);
+    expect(medio).toBeGreaterThan(pequeno);
+    expect(grande).toBeLessThanOrEqual(1.15);
+    expect(pequeno).toBeGreaterThanOrEqual(0.6);
+    expect(uiScale(0, 0)).toBe(1);
+  });
+  it("reduz o bitrate de vídeo com mais gente na sala", () => {
+    expect(videoBitrateFor(1)).toBe(700_000);
+    expect(videoBitrateFor(2)).toBeLessThan(videoBitrateFor(1));
+    expect(videoBitrateFor(3)).toBeLessThan(videoBitrateFor(2));
+  });
+  it("detecta quem está falando pelo nível de áudio", () => {
+    expect(isSpeaking(0.2)).toBe(true);
+    expect(isSpeaking(0.001)).toBe(false);
+    expect(isSpeaking(undefined)).toBe(false);
+  });
+  it("deixa claro o idioma de quem fala e o que você ouve", () => {
+    const base = { self: false, language: "es", myLanguage: "pt" } as const;
+    expect(languageLine({ ...base, translation: "translating" })).toBe("Fala Espanhol · você ouve em Português");
+    expect(languageLine({ ...base, translation: "connecting" })).toMatch(/preparando/);
+    expect(languageLine({ ...base, translation: "unavailable" })).toMatch(/indisponível/);
+    expect(languageLine({ ...base, language: "pt", translation: "off" })).toBe("Fala Português · sem tradução");
+    expect(languageLine({ self: true, language: "pt", myLanguage: "pt", translation: "off" })).toBe("Você fala Português");
+  });
+  it("acelera a voz traduzida só quando o atraso acumula", () => {
+    expect(catchUpRate(0.1)).toBe(1);
+    expect(catchUpRate(0.8)).toBe(1.1);
+    expect(catchUpRate(1.5)).toBe(1.25);
+    expect(catchUpRate(3)).toBe(1.4);
   });
 });

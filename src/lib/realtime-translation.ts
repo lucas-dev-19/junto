@@ -3,7 +3,7 @@ import type { LiveConnectConfig, LiveServerMessage, Session } from "@google/gena
 import type { TranslationState } from "./call-state";
 import { isTranslationErrorReason, translationErrorMessage, type TranslationErrorReason } from "./translation/errors";
 import {
-  base64ToPcm16, CaptionAccumulator, classifyLiveClose, int16ToBase64, LIVE_OUTPUT_RATE, parsePcmRate, Pcm16Downsampler, pcm16ToFloat32,
+  base64ToPcm16, catchUpRate, CaptionAccumulator, classifyLiveClose, int16ToBase64, LIVE_INPUT_RATE, LIVE_OUTPUT_RATE, parsePcmRate, Pcm16Downsampler, pcm16ToFloat32,
 } from "./gemini/live-audio";
 
 export type TranslationSession = { close(): void };
@@ -21,11 +21,13 @@ type SessionGrant = { secret: string; model: string; api_version: string; config
 
 const MAX_RETRIES = 3;
 const STABLE_SESSION_MS = 60_000;
+/** Blocos de áudio enviados ao tradutor: menores = menos atraso (a documentação recomenda 100 ms, 40 ms funciona bem). */
+const SEND_CHUNK_MS = 40;
 
 /** Captura o áudio do interlocutor no AudioWorklet e entrega blocos de ~50 ms ao thread principal. */
 const CAPTURE_WORKLET = `
 class JuntoCapture extends AudioWorkletProcessor {
-  constructor() { super(); this.size = Math.max(128, Math.round(sampleRate / 20)); this.buf = new Float32Array(this.size); this.len = 0; }
+  constructor() { super(); this.size = Math.max(128, Math.round(sampleRate / 50)); this.buf = new Float32Array(this.size); this.len = 0; }
   process(inputs) {
     const input = inputs[0];
     if (input && input.length) {
@@ -116,7 +118,7 @@ export async function openTranslationSession(opts: {
   let out: MediaStreamAudioDestinationNode;
   let down: Pcm16Downsampler;
   try {
-    ctx = new AudioContext();
+    ctx = new AudioContext({ latencyHint: "interactive" });
     const inputStream = new MediaStream([opts.input]);
     // O Chrome só entrega áudio WebRTC remoto ao Web Audio se o stream também estiver num elemento de mídia.
     sink = new Audio(); sink.muted = true; sink.srcObject = inputStream; sink.play().catch(() => {});
@@ -130,7 +132,7 @@ export async function openTranslationSession(opts: {
     out = ctx.createMediaStreamDestination();
     opts.onAudio(out.stream);
 
-    down = new Pcm16Downsampler(ctx.sampleRate);
+    down = new Pcm16Downsampler(ctx.sampleRate, LIVE_INPUT_RATE, SEND_CHUNK_MS);
     const mimeType = `audio/pcm;rate=${down.outputRate}`;
     capture.port.onmessage = (ev: MessageEvent<Float32Array>) => {
       if (!ready || !session) return;
@@ -154,9 +156,12 @@ export async function openTranslationSession(opts: {
     const src = ctx.createBufferSource();
     src.buffer = buf;
     src.connect(out);
-    const at = Math.max(ctx.currentTime + 0.03, playhead);
+    const at = Math.max(ctx.currentTime + 0.02, playhead);
+    // Se o tradutor entregou áudio mais rápido que o tempo real, acelera um pouco para não acumular atraso.
+    const rate = catchUpRate(at - ctx.currentTime);
+    src.playbackRate.value = rate;
     src.start(at);
-    playhead = at + buf.duration;
+    playhead = at + buf.duration / rate;
     playing.add(src);
     src.onended = () => playing.delete(src);
   };

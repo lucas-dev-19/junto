@@ -1,6 +1,6 @@
 # Junto — regras do projeto
 
-Chat 1:1 e chamadas de voz e vídeo com tradução automática (o vídeo vai direto por WebRTC; só o áudio é traduzido).
+Chat 1:1 e chamadas de voz e vídeo (1:1 ou grupo de até 4) com tradução automática (o vídeo vai direto por WebRTC em malha; só o áudio é traduzido, uma sessão Gemini por interlocutor).
 Next.js 15 (App Router) · React 19 · TypeScript · Tailwind 4 · Supabase · WebRTC · Google Gemini.
 Toda a interface é em português do Brasil. O projeto deve continuar 100% gratuito.
 
@@ -95,5 +95,6 @@ Toda a interface é em português do Brasil. O projeto deve continuar 100% gratu
 | `npm run typecheck` / `npm test` / `npm run build` | verificações obrigatórias |
 | `npm run semana` | mostra o nome da branch da semana |
 | `npm run migrations:verificar` | confere os nomes das migrations |
+| `npm run contas:teste` | cria/repara duas contas de teste (português e espanhol), já amigas e com conversa aberta, no Supabase TESTE |
 | `npm run testar:gemini` | testa o Gemini real com a chave do `.env.local` |
 | `npm run publicar:checar` / `npm run publicar:configurar` | confere os tokens / faz a configuração inicial da publicação |

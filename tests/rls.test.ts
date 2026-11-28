@@ -99,3 +99,66 @@ describe("migração + RLS", () => {
     expect(f.rows[0].status).toBe("accepted");
   });
 });
+
+describe("chamadas em grupo (0002)", () => {
+  const DANI = "00000000-0000-0000-0000-00000000000d";
+  const FRAN = "00000000-0000-0000-0000-00000000000e";
+  const GINA = "00000000-0000-0000-0000-00000000000f";
+  let call: string;
+  const q = <T = unknown>(user: string, sql: string) => as(user, () => db.query<T>(sql)) as Promise<{ rows: T[] }>;
+
+  beforeAll(async () => {
+    await db.exec(`insert into auth.users (id, email, raw_user_meta_data) values
+      ('${DANI}', 'dani@x.com', '{"username":"dani","display_name":"Dani"}'),
+      ('${FRAN}', 'fran@x.com', '{"username":"fran","display_name":"Fran"}'),
+      ('${GINA}', 'gina@x.com', '{"username":"gina","display_name":"Gina"}');
+      insert into friendships (requester_id, addressee_id, status) values
+        ('${EVA}','${DANI}','accepted'), ('${EVA}','${FRAN}','accepted'), ('${EVA}','${GINA}','accepted'),
+        ('${EVA}','${MARIA}','accepted'), ('${GINA}','${FRAN}','accepted');`);
+    const c = await q<{ start_conversation: string }>(LUCAS, `select start_conversation('${EVA}')`);
+    const r = await q<{ id: string }>(LUCAS, `insert into calls (conversation_id, caller_id, callee_id) values ('${c.rows[0].start_conversation}','${LUCAS}','${EVA}') returning id`);
+    call = r.rows[0].id;
+  });
+
+  it("a migration 0002 pode ser aplicada de novo sem erro (idempotente)", async () => {
+    await db.exec(readFileSync(join(__dirname, "../supabase/migrations/0002.sql"), "utf8"));
+  });
+
+  it("só convida quando a chamada está ativa", async () => {
+    await expect(q(EVA, `insert into call_invites (call_id, user_id, invited_by) values ('${call}','${DANI}','${EVA}')`)).rejects.toThrow();
+    await q(EVA, `update calls set status='active' where id='${call}'`);
+  });
+
+  it("estranho não vê nem entra na chamada", async () => {
+    expect((await q(DANI, `select id from calls`)).rows).toHaveLength(0);
+    await expect(q(DANI, `insert into call_participants (call_id, user_id) values ('${call}','${DANI}')`)).rejects.toThrow();
+    await expect(q(GINA, `insert into call_invites (call_id, user_id, invited_by) values ('${call}','${FRAN}','${GINA}')`)).rejects.toThrow();
+  });
+
+  it("membro convida amigo; o convidado passa a ver e entrar na chamada", async () => {
+    await q(EVA, `insert into call_invites (call_id, user_id, invited_by) values ('${call}','${DANI}','${EVA}')`);
+    expect((await q(DANI, `select id from calls`)).rows).toHaveLength(1);
+    await q(DANI, `insert into call_participants (call_id, user_id) values ('${call}','${DANI}')`);
+    expect((await q(LUCAS, `select user_id from call_participants`)).rows.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("não convida quem não é seu amigo nem quem foi bloqueado por alguém da chamada", async () => {
+    // Maria bloqueou o Lucas (que iniciou a chamada)
+    await expect(q(EVA, `insert into call_invites (call_id, user_id, invited_by) values ('${call}','${MARIA}','${EVA}')`)).rejects.toThrow();
+    // Lucas não é amigo da Fran
+    await expect(q(LUCAS, `insert into call_invites (call_id, user_id, invited_by) values ('${call}','${FRAN}','${LUCAS}')`)).rejects.toThrow();
+  });
+
+  it("limita a 4 pessoas (2 convidados além de quem ligou e quem atendeu)", async () => {
+    await q(EVA, `insert into call_invites (call_id, user_id, invited_by) values ('${call}','${FRAN}','${EVA}')`);
+    await expect(q(EVA, `insert into call_invites (call_id, user_id, invited_by) values ('${call}','${GINA}','${EVA}')`)).rejects.toThrow();
+  });
+
+  it("convidado pode recusar; membro encerra; estranho não mexe", async () => {
+    const del = await q(FRAN, `delete from call_invites where user_id='${FRAN}' returning user_id`);
+    expect(del.rows).toHaveLength(1);
+    expect((await q(GINA, `update calls set status='ended' where id='${call}' returning id`)).rows).toHaveLength(0);
+    expect((await q(DANI, `update calls set status='ended' where id='${call}' returning id`)).rows).toHaveLength(1);
+  });
+});
+

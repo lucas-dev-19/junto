@@ -84,6 +84,17 @@ export function parsePcmRate(mimeType: string | undefined, fallback = LIVE_OUTPU
   return Number.isFinite(rate) && rate >= 8000 && rate <= 96000 ? rate : fallback;
 }
 
+/**
+ * Velocidade de reprodução da voz traduzida conforme o atraso acumulado.
+ * O modelo às vezes entrega áudio mais rápido que o tempo real; acelerar um pouco evita o atraso crescer.
+ */
+export function catchUpRate(backlogSeconds: number): number {
+  if (backlogSeconds > 2) return 1.4;
+  if (backlogSeconds > 1) return 1.25;
+  if (backlogSeconds > 0.5) return 1.1;
+  return 1;
+}
+
 /** Fim de frase: . ! ? … (com aspas ou parênteses de fechamento opcionais). */
 const SENTENCE_END = /[.!?…。！？]["'”’)\]»]*\s*$/;
 
