@@ -12,8 +12,7 @@ import sodium from "libsodium-wrappers";
 // ---------------------------------------------------------------- identidades fixas do projeto
 const REPO = "lucas-dev-19/junto";
 const PRINCIPAL_REF = "wkyzanpxhvgbywtmjqri"; // Supabase PRINCIPAL: usado só pelo site
-const NOME_TESTE = "junto-teste"; // Supabase TESTE: usado só pelo localhost
-const REGIAO_TESTE = "sa-east-1";
+const TESTE_REF = "cjmojhdgyzpxpwkmlpnk"; // Supabase TESTE ("Junto-Teste", organização Junto, plano Free): usado só pelo localhost
 const VERCEL_ORG_ID = "team_fQc2uTS82cXyuJBwhbyMlnCJ";
 const VERCEL_PROJECT_ID = "prj_ed3Hdi8yJ6uNouBGm7FQDnXtR1yS";
 const SITE = "https://junto-omega.vercel.app";
@@ -105,27 +104,16 @@ else await gravarSegredo("SUPABASE_DB_URL_PRINCIPAL", await novaUrlDoBanco(PRINC
 
 // ================================================================ 2. Supabase TESTE (localhost)
 log("2. Supabase TESTE");
-const { data: projetos } = await sb("GET", "/v1/projects");
-let teste = projetos.find((p) => p.name === NOME_TESTE);
-if (!teste) {
-  const org = projetos.find((p) => p.ref === PRINCIPAL_REF)?.organization_slug;
-  const o = await sb("GET", `/v1/organizations/${org}`, undefined, [401, 403]);
-  if (o.status !== 200) {
-    pendencias.push(`criar o projeto ${NOME_TESTE}: o token do Supabase não tem permissão de organização (leitura e criação de projetos)`);
-  } else if (String(o.data.plan).toLowerCase() !== "free") {
-    pendencias.push(`criar o projeto ${NOME_TESTE}: a organização está no plano "${o.data.plan}", e um projeto novo pode custar dinheiro. Pergunte ao Lucas.`);
-  } else if (SO_CHECAR) {
-    pendencias.push(`criar o projeto ${NOME_TESTE} (organização gratuita: sem custo)`);
-  } else {
-    log(`  criando ${NOME_TESTE} em ${REGIAO_TESTE} (organização no plano gratuito)…`);
-    ({ data: teste } = await sb("POST", "/v1/projects", { name: NOME_TESTE, organization_slug: org, db_pass: senha(), region_selection: { type: "specific", code: REGIAO_TESTE } }));
-  }
-}
+// O projeto TESTE já existe (criado pelo Lucas no painel, plano Free). Aqui só conferimos o acesso.
+let teste = null;
+const t = await sb("GET", `/v1/projects/${TESTE_REF}`, undefined, [401, 403, 404]);
+if (t.status === 200) teste = t.data;
+else pendencias.push(`dar ao token do Supabase acesso ao projeto TESTE ${TESTE_REF} (organização Junto): hoje ele responde ${t.status}`);
 if (teste) {
   for (let i = 0; i < 60; i++) {
     const { data } = await sb("GET", `/v1/projects/${teste.ref}`);
     if (data.status === "ACTIVE_HEALTHY") break;
-    if (i % 6 === 0) log(`  aguardando ${NOME_TESTE} ficar pronto (${data.status})…`);
+    if (i % 6 === 0) log(`  aguardando o TESTE ficar pronto (${data.status})…`);
     await sleep(10_000);
   }
   await login(teste.ref, "http://localhost:3000", ["http://localhost:3000/**"]);

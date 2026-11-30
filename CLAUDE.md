@@ -15,7 +15,7 @@ Toda a interface e toda a comunicação com o Lucas são em português do Brasil
 
 | Ambiente | Onde roda | Supabase | Branches |
 |---|---|---|---|
-| TESTE | só no localhost (`npm run dev`) | `junto-teste` | branch da semana e branches de trabalho |
+| TESTE | só no localhost (`npm run dev`) | `cjmojhdgyzpxpwkmlpnk` ("Junto-Teste") | branch da semana e branches de trabalho |
 | PRINCIPAL | site público: https://junto-omega.vercel.app | `wkyzanpxhvgbywtmjqri` | só a `main` |
 
 - **Só o código da `main` vai para o site.** Todo o resto é testado no localhost.

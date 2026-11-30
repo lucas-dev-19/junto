@@ -5,7 +5,7 @@ Tudo aqui usa planos gratuitos. Qualquer passo que possa custar dinheiro precisa
 | Ambiente | Onde roda | Supabase | Branch |
 |---|---|---|---|
 | PRINCIPAL | site público: https://junto-omega.vercel.app | `wkyzanpxhvgbywtmjqri` ("lucas-dev-19's Project", us-east-1) | só a `main` |
-| TESTE | só no seu computador: http://localhost:3000 | `junto-teste`, em São Paulo, **ainda não criado** | branch da semana e as outras |
+| TESTE | só no seu computador: http://localhost:3000 | `cjmojhdgyzpxpwkmlpnk` ("Junto-Teste", us-west-2) | branch da semana e as outras |
 
 **Só o código da `main` vai para o site.** O resto é testado no localhost.
 
@@ -32,10 +32,10 @@ A regra **main protegida** do GitHub completa isso: ninguém faz push direto na 
 | Supabase PRINCIPAL: migration 0001 registrada; 0002 a 0004 entram pelo workflow | pronto |
 | GitHub: segredos `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, `SUPABASE_DB_URL_PRINCIPAL` e variável `SITE_URL` | pronto |
 | GitHub: regra "main protegida"; GitHub Pages desligado | pronto |
-| Supabase TESTE (`junto-teste`) e segredo `SUPABASE_DB_URL_TESTE` | **falta**: o token do Supabase precisa de acesso total (veja "Dar acesso total ao Claude") |
-| TURN da Cloudflare | **falta**: o token da Cloudflare precisa da permissão Realtime Admin: Edit |
+| Supabase TESTE: cadastro sem confirmação de e-mail, login liberado para o localhost, segredo `SUPABASE_DB_URL_TESTE` e `.env.local` apontando para ele | pronto |
+| TURN da Cloudflare: chave `junto` criada e variáveis gravadas na produção da Vercel | pronto |
 
-Enquanto o TESTE não existir, o workflow Publicar para na etapa "Banco TESTE", e nada novo chega ao site.
+Os dois projetos Supabase ficam na organização **Junto**, no plano Free.
 
 ## Dar acesso total ao Claude
 
@@ -81,7 +81,7 @@ Não use a **Global API Key** da Cloudflare: ela dá controle total da conta, in
 
 Salve o `.env.local` e avise o Claude. Ele confere cada token e roda `npm run publicar:configurar`, que:
 
-- confere se a organização do Supabase é gratuita e só então cria o `junto-teste`. Se não for gratuita, para e pergunta;
+- confere o acesso aos dois projetos Supabase;
 - desliga a confirmação de e-mail no TESTE e libera o localhost;
 - grava o segredo `SUPABASE_DB_URL_TESTE` no GitHub;
 - troca o seu `.env.local` para o TESTE, porque as chaves do PRINCIPAL não ficam no computador;
