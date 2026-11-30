@@ -272,12 +272,25 @@ describe("servidores ICE (TURN gratuito)", () => {
 });
 
 describe("branch da semana", () => {
-  it("s<N>_<mês>: N = qual segunda-feira do mês começa a semana", () => {
+  it("antes de 02/12/2026 (regra antiga): N = qual segunda-feira do mês começa a semana", () => {
     expect(branchDaSemana(new Date(2026, 10, 9))).toBe("s2_novembro"); // segunda
     expect(branchDaSemana(new Date(2026, 10, 15))).toBe("s2_novembro"); // domingo da mesma semana
     expect(branchDaSemana(new Date(2026, 10, 8))).toBe("s1_novembro"); // semana da segunda 02/11
-    expect(branchDaSemana(new Date(2026, 11, 1))).toBe("s5_novembro"); // terça; a segunda 30/11 é de novembro
-    expect(branchDaSemana(new Date(2027, 2, 1))).toBe("s1_marco"); // sem acento
+    expect(branchDaSemana(new Date(2026, 10, 30))).toBe("s5_novembro"); // segunda 30/11
+    expect(branchDaSemana(new Date(2026, 11, 1, 23, 59))).toBe("s5_novembro"); // terça 01/12: ainda a s5_novembro
+  });
+  it("a partir de 02/12/2026: semana de quarta a terça, N = qual quarta-feira do mês", () => {
+    expect(branchDaSemana(new Date(2026, 11, 2))).toBe("s1_dezembro"); // primeira quarta do ciclo novo
+    expect(branchDaSemana(new Date(2026, 11, 8))).toBe("s1_dezembro"); // terça seguinte
+    expect(branchDaSemana(new Date(2026, 11, 9))).toBe("s2_dezembro");
+    expect(branchDaSemana(new Date(2026, 11, 30))).toBe("s5_dezembro"); // 5ª quarta de dezembro
+    expect(branchDaSemana(new Date(2027, 0, 5))).toBe("s5_dezembro"); // terça 05/01: a semana é da quarta 30/12
+    expect(branchDaSemana(new Date(2027, 0, 6))).toBe("s1_janeiro");
+    expect(branchDaSemana(new Date(2027, 2, 3))).toBe("s1_marco"); // sem acento
+  });
+  it("nenhum mês tem mais de 5 quartas: o padrão s[1-5] continua valendo", () => {
+    for (let d = new Date(2026, 11, 2); d < new Date(2029, 0, 1); d.setDate(d.getDate() + 1))
+      expect(PADRAO_BRANCH_DA_SEMANA.test(branchDaSemana(d))).toBe(true);
   });
   it("o padrão aceita só branches da semana", () => {
     for (const ok of ["s1_janeiro", "s2_novembro", "s5_marco"]) expect(PADRAO_BRANCH_DA_SEMANA.test(ok)).toBe(true);
