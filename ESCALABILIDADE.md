@@ -44,7 +44,7 @@
 
 ## 5. Teste de carga (antes de divulgar)
 
-Use k6 (gratuito) contra um deploy de preview ligado ao Supabase de TESTE, nunca ao de produção:
+Use k6 (gratuito) contra o app rodando no seu computador com `npm run publico`, ligado ao Supabase de TESTE, nunca ao de produção. Só a `main` vai para a Vercel.
 1. Crie 100 contas de teste (script com a API de admin) e faça cada uma enviar 1 mensagem a cada 5 a 10 s por 10 min.
 2. Meta: erros < 1%, p95 do envio < 800 ms, nenhum `too_many_connections` nos logs do Realtime.
 3. Teste de chamadas à parte, com poucas pessoas reais, medindo atraso da tradução e taxa de chamadas que conectam.
