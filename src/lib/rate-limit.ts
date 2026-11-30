@@ -14,6 +14,10 @@ export function rateLimit(key: string, limit: number, windowMs: number, now = Da
 }
 export function _resetRateLimits() { buckets.clear(); }
 
+/** Tetos diários por pessoa. Protegem a cota gratuita do Gemini, que é dividida entre todos os usuários. */
+export const LIMITE_DIARIO = { traducoes: 1000, sessoesDeVoz: 100 } as const;
+export const UM_DIA = 86_400;
+
 type RpcClient = { rpc?: (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: unknown }> };
 
 /**

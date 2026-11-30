@@ -14,18 +14,13 @@ async function supabaseReachable(): Promise<boolean> {
 
 /**
  * Saúde do sistema, para monitor externo (UptimeRobot, Better Stack…): 200 = tudo certo, 503 = banco inalcançável.
- * Só devolve verdadeiro/falso; nunca valores de configuração.
+ * Público: só diz se o banco responde. Não revela quais chaves estão configuradas.
  */
 export async function GET() {
   const database = await supabaseReachable();
   const body = {
     ok: database,
-    checks: {
-      database,
-      gemini_key: !!process.env.GEMINI_API_KEY,
-      supabase_service_key: !!process.env.SUPABASE_SERVICE_ROLE_KEY,
-      turn: !!(process.env.CLOUDFLARE_TURN_KEY_ID && process.env.CLOUDFLARE_TURN_API_TOKEN) || /"turn:|"turns:/i.test(process.env.ICE_SERVERS ?? ""),
-    },
+    checks: { database },
     time: new Date().toISOString(),
   };
   return NextResponse.json(body, { status: database ? 200 : 503, headers: { "Cache-Control": "no-store" } });
