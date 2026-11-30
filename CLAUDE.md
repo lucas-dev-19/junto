@@ -64,15 +64,17 @@ Na dúvida se algo custa, pergunte antes de fazer.
 
 ## 4. Acessos do Claude
 
-| Serviço | Como o Claude acessa | Onde fica a credencial |
-|---|---|---|
-| Git e GitHub | git e API REST do GitHub, com o login salvo no Git Credential Manager | Gerenciador de credenciais do Windows (conta `lucas-dev-19`) |
-| Vercel (projeto `junto`, time `lucas-a6f2`) | API REST e `npx vercel` | `VERCEL_TOKEN` no `.env.local` |
-| Supabase | API de gestão (`api.supabase.com`) e chaves do projeto | `SUPABASE_ACCESS_TOKEN` no `.env.local` |
-| Google Gemini | SDK `@google/genai` | `GEMINI_API_KEY` no `.env.local` |
-| Cloudflare: conta | API da Cloudflare, para criar a chave de TURN | `CLOUDFLARE_API_TOKEN` no `.env.local` |
-| Cloudflare: TURN | API do Cloudflare Realtime | `CLOUDFLARE_TURN_KEY_ID` e `CLOUDFLARE_TURN_API_TOKEN` no `.env.local` |
+| Serviço | Como o Claude acessa | Credencial | Permissão necessária |
+|---|---|---|---|
+| Git e GitHub | git e API REST do GitHub | login `lucas-dev-19` no Gerenciador de Credenciais do Windows | escopos `repo` e `workflow` |
+| Vercel (projeto `junto`, time `lucas-a6f2`) | API REST e `npx vercel` | `VERCEL_TOKEN` no `.env.local` | Scope **Full Account** |
+| Supabase | API de gestão (`api.supabase.com`) | `SUPABASE_ACCESS_TOKEN` no `.env.local` | acesso total da conta, ou Read and write em Organizations, Projects, Database, Database config, Auth config, API keys e API key secrets |
+| Google Gemini | SDK `@google/genai` | `GEMINI_API_KEY` no `.env.local` | chave do Google AI Studio |
+| Cloudflare: conta | API da Cloudflare, para criar a chave de TURN | `CLOUDFLARE_API_TOKEN` no `.env.local` | Account > **Realtime Admin** > Edit; nunca a Global API Key |
+| Cloudflare: TURN | API do Cloudflare Realtime | `CLOUDFLARE_TURN_KEY_ID` e `CLOUDFLARE_TURN_API_TOKEN` no `.env.local` | criados pelo Claude |
 
+- Passo a passo para criar cada token: `PUBLICAR.md`, seção "Dar acesso total ao Claude".
+- O GitHub Actions usa um token da Vercel com escopo só do projeto `junto`, não o de conta inteira.
 - `gh`, Vercel CLI, Supabase CLI e `psql` não estão instalados. Use as APIs REST ou `npx`.
 - Os tokens do `.env.local` são do Lucas. Use para a tarefa pedida e nada além.
 

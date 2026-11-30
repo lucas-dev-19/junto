@@ -32,23 +32,62 @@ A regra **main protegida** do GitHub completa isso: ninguém faz push direto na 
 | Supabase PRINCIPAL: migration 0001 registrada; 0002 a 0004 entram pelo workflow | pronto |
 | GitHub: segredos `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, `SUPABASE_DB_URL_PRINCIPAL` e variável `SITE_URL` | pronto |
 | GitHub: regra "main protegida"; GitHub Pages desligado | pronto |
-| Supabase TESTE (`junto-teste`) e segredo `SUPABASE_DB_URL_TESTE` | **falta**: o token do Supabase precisa de permissão de organização |
-| TURN da Cloudflare | **falta**: o token da Cloudflare precisa da permissão Realtime/Calls: Edit |
+| Supabase TESTE (`junto-teste`) e segredo `SUPABASE_DB_URL_TESTE` | **falta**: o token do Supabase precisa de acesso total (veja "Dar acesso total ao Claude") |
+| TURN da Cloudflare | **falta**: o token da Cloudflare precisa da permissão Realtime Admin: Edit |
 
 Enquanto o TESTE não existir, o workflow Publicar para na etapa "Banco TESTE", e nada novo chega ao site.
 
-## Configurar o que falta
+## Dar acesso total ao Claude
 
-Os tokens ficam no `.env.local` do seu computador, que nunca vai para o Git.
+Cada token fica no `.env.local` do seu computador, que nunca vai para o Git. O arquivo já tem uma linha marcada com `>>> TROCAR` para cada um.
 
-1. **Supabase:** em https://supabase.com/dashboard/account/tokens, crie um token com acesso à organização. Ele precisa poder ler a organização e criar projetos. Cole em `SUPABASE_ACCESS_TOKEN`.
-2. **Cloudflare:** em https://dash.cloudflare.com/profile/api-tokens, crie um token com a permissão **Realtime / Calls: Edit** na sua conta e cole em `CLOUDFLARE_API_TOKEN`. Outra opção é criar a chave em *Realtime → TURN Server* e colar o ID em `CLOUDFLARE_TURN_KEY_ID` e o token em `CLOUDFLARE_TURN_API_TOKEN`.
-3. Rode `npm run publicar:configurar` ou peça ao Claude. Ele:
-   - confere se a organização do Supabase é gratuita e só então cria o `junto-teste`. Se não for gratuita, para e avisa;
-   - desliga a confirmação de e-mail no TESTE e libera o localhost;
-   - grava o segredo `SUPABASE_DB_URL_TESTE` no GitHub;
-   - troca o seu `.env.local` para o TESTE, porque as chaves do PRINCIPAL não ficam no computador;
-   - cria a chave de TURN e grava as variáveis dela na Vercel.
+**GitHub e Gemini:** não precisa fazer nada. O Claude já tem acesso total ao repositório, e a chave do Gemini funciona.
+
+### 1. Supabase
+
+1. Entre em https://supabase.com/dashboard/account/tokens com a conta dona do projeto. Para criar projetos, ela precisa ser **Owner** ou **Administrator** da organização.
+2. Clique no botão para gerar um token novo.
+3. Dê o nome `claude-junto`.
+4. Escolha a opção de **acesso total da conta**. Ela aparece com o selo **Legacy**, porque os tokens novos saem limitados por padrão.
+   - Se preferir escolher as permissões uma por uma, marque **Read and write** em: Organizations, Projects, Database, Database config, Auth config, API keys, API key secrets e Project settings.
+5. Escolha a validade mais longa que aparecer.
+6. Gere o token e copie. Ele só aparece uma vez.
+7. Cole no `.env.local`, na linha `SUPABASE_ACCESS_TOKEN=`, no lugar do valor antigo.
+
+### 2. Vercel
+
+1. Entre em https://vercel.com/account/tokens.
+2. Dê o nome `claude-junto`.
+3. Em **Scope**, escolha **Full Account**. O token atual foi criado com escopo de um projeto só; por isso ele não enxerga a sua conta.
+4. Escolha a validade mais longa que aparecer e clique em **Create**.
+5. Copie o token. Ele só aparece uma vez.
+6. Cole no `.env.local`, na linha `VERCEL_TOKEN=`.
+7. **Não apague o token antigo ainda:** o GitHub Actions usa ele para publicar. O Claude troca por um novo e avisa quando puder apagar.
+
+### 3. Cloudflare
+
+1. Entre em https://dash.cloudflare.com/profile/api-tokens e clique em **Create Token**.
+2. Escolha criar um token personalizado, começando do zero, e não um modelo pronto.
+3. Dê o nome `claude-junto-turn`.
+4. Em **Permissions**, escolha **Account**, depois **Realtime Admin**, depois **Edit**. Se não aparecer, procure por **Calls** e escolha **Edit**.
+5. Em **Account Resources**, escolha **Include** e a sua conta.
+6. Deixe o resto como está, clique em **Continue to summary** e depois em **Create Token**.
+7. Copie o token. Ele só aparece uma vez.
+8. Cole no `.env.local`, na linha `CLOUDFLARE_API_TOKEN=`.
+
+Não use a **Global API Key** da Cloudflare: ela dá controle total da conta, inclusive de cobrança, e o projeto só precisa do TURN.
+
+### 4. Avisar o Claude
+
+Salve o `.env.local` e avise o Claude. Ele confere cada token e roda `npm run publicar:configurar`, que:
+
+- confere se a organização do Supabase é gratuita e só então cria o `junto-teste`. Se não for gratuita, para e pergunta;
+- desliga a confirmação de e-mail no TESTE e libera o localhost;
+- grava o segredo `SUPABASE_DB_URL_TESTE` no GitHub;
+- troca o seu `.env.local` para o TESTE, porque as chaves do PRINCIPAL não ficam no computador;
+- cria a chave de TURN e grava as variáveis dela na Vercel.
+
+Depois que tudo funcionar, apague os tokens antigos do Supabase e da Cloudflare nos mesmos painéis em que criou os novos.
 
 Para só conferir, sem mudar nada, use `npm run publicar:checar`.
 
