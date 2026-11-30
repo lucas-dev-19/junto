@@ -1,46 +1,87 @@
 # Junto — regras do projeto
 
-Chat 1:1 e chamadas de voz e vídeo (1:1 ou grupo de até 4) com tradução automática (o vídeo vai direto por WebRTC em malha; só o áudio é traduzido, uma sessão Gemini por interlocutor).
+Chat 1:1 e chamadas de voz e vídeo (1:1 ou grupo de até 4) com tradução automática. O vídeo vai direto por WebRTC em malha; só o áudio é traduzido, com uma sessão Gemini por interlocutor.
 Next.js 15 (App Router) · React 19 · TypeScript · Tailwind 4 · Supabase · WebRTC · Google Gemini.
-Toda a interface é em português do Brasil. O projeto deve continuar 100% gratuito.
+Toda a interface e toda a comunicação com o Lucas são em português do Brasil. O projeto deve continuar 100% gratuito.
 
-## 1. Branches (obrigatório)
+## 0. Antes de qualquer mudança
 
-- `main` é a produção: Supabase PRINCIPAL e o site público na Vercel. **Só o código da `main` vai para o site.**
-- Todas as outras branches são testadas só no localhost (`npm run dev`), com o Supabase TESTE.
-- **Nunca** faça commit, push ou merge direto na `main`.
-- A branch da semana se chama `s<N>_<mês>`. Veja o nome com `npm run semana`.
-  - A semana vai de segunda a domingo e pertence ao mês da sua segunda-feira.
-  - `N` é qual segunda-feira do mês começa a semana: a 1ª segunda é `s1`, a 2ª é `s2`, e assim por diante.
-  - O mês vai em minúsculas e sem acento: `marco`, não `março`.
-  - Exemplos: semana de 09/11/2026 é `s2_novembro`; semana de 30/11/2026 é `s5_novembro`.
-- Fluxo de toda mudança:
-  1. Se a branch da semana ainda não existe, crie a partir da `main` e envie para o GitHub.
-  2. Crie a sua branch a partir da branch da semana, com nome curto e sem acento, por exemplo `ajuste-chat`.
-  3. Abra pull request da sua branch para a branch da semana.
-  4. Teste no localhost (`npm run dev`), que usa o Supabase TESTE.
-  5. Só então abra pull request da branch da semana para a `main`.
-- Não use a branch da semana como prefixo com barra, como `s2_novembro/ajuste`. O Git não aceita isso enquanto `s2_novembro` existir.
-- O workflow "Regras de branch" reprova pull request para a `main` que não venha da branch da semana.
-- O repositório é privado no plano gratuito, então o GitHub não bloqueia push direto na `main`. Respeitar o fluxo é obrigação nossa.
+1. Rode `git status` e `git branch --show-current`. Não comece com alterações pendentes de outra tarefa.
+2. Confira a branch da semana com `npm run semana`. Se ela não existir no GitHub, crie a partir da `main` atualizada.
+3. Crie a branch de trabalho a partir da branch da semana.
+4. Ao terminar: `npm run typecheck`, `npm test` e `npm run build` passando, commit, push e pull request para a branch da semana.
 
-## 2. Supabase: dois projetos
+## 1. Ambientes
 
-| Projeto | Usado por |
-|---|---|
-| TESTE | só o localhost: `.env.local` no computador, para a branch da semana e as outras branches |
-| PRINCIPAL | só o site público, publicado a partir da `main` |
+| Ambiente | Onde roda | Supabase | Branches |
+|---|---|---|---|
+| TESTE | só no localhost (`npm run dev`) | projeto TESTE | branch da semana e branches de trabalho |
+| PRINCIPAL | site público na Vercel | projeto PRINCIPAL | só a `main` |
 
-- Tudo chega ao PRINCIPAL depois de passar pelo TESTE.
-- Quem publica é o workflow **Publicar** (`.github/workflows/publicar.yml`). Não publique pela Vercel nem pelo painel.
-  - Push na branch da semana: verifica e migra o banco TESTE. Não publica site.
-  - Push na `main`: verifica e confere que veio de PR da branch da semana. Depois migra o TESTE, migra o PRINCIPAL e publica o site.
-  - A Vercel não publica sozinha a partir do GitHub (`vercel.json` desliga isso). Só o workflow publica.
-- A configuração inicial (Supabase, Vercel e segredos do GitHub) é feita por `npm run publicar:configurar`. Ele lê `SUPABASE_ACCESS_TOKEN` e `VERCEL_TOKEN` do `.env.local`. Detalhes em `PUBLICAR.md`.
+- **Só o código da `main` vai para o site.** Todo o resto é testado no localhost.
 - Nunca coloque chaves do PRINCIPAL no `.env.local`.
-- Nunca rode SQL manualmente no PRINCIPAL. Toda mudança de banco é uma migration.
 
-## 3. Migrations
+## 2. Branches e pull requests
+
+- A branch da semana se chama `s<N>_<mês>`:
+  - a semana vai de segunda a domingo e pertence ao mês da sua segunda-feira;
+  - `N` é qual segunda-feira do mês começa a semana: a 1ª segunda é `s1`, a 2ª é `s2`, e assim por diante;
+  - o mês vai em minúsculas e sem acento: `marco`, não `março`;
+  - exemplos: semana de 09/11/2026 é `s2_novembro`; semana de 30/11/2026 é `s5_novembro`.
+- Fluxo obrigatório de toda mudança:
+  1. branch de trabalho, criada a partir da branch da semana, com nome curto e sem acento, por exemplo `ajuste-chat`;
+  2. pull request da branch de trabalho para a branch da semana;
+  3. teste no localhost;
+  4. pull request da branch da semana para a `main`. Esse é o único caminho até o site.
+- Não use a branch da semana como prefixo com barra, como `s2_novembro/ajuste`. O Git não aceita isso enquanto `s2_novembro` existir.
+- **Nunca** faça commit, push ou merge direto na `main`.
+- **Nunca** faça merge de pull request com verificação vermelha. "Regras de branch" vermelho significa que o PR está indo para o lugar errado: feche e abra de novo para a branch da semana.
+- O GitHub só bloqueia esses erros sozinho se o repositório for público ou tiver plano Pro. Sem isso, respeitar o fluxo é obrigação nossa.
+- Depois do merge na branch da semana, a branch de trabalho pode ser apagada. As branches da semana ficam como histórico.
+- Commits e pull requests em português, com título curto que diga o que muda. Um assunto por commit.
+
+## 3. O que o Claude pode fazer sozinho e o que precisa pedir
+
+| Pode fazer sem perguntar | Precisa da confirmação do Lucas |
+|---|---|
+| Ler código, configurações, logs, segredos cadastrados (só os nomes) e o estado de qualquer serviço | Merge na `main`, ou seja, publicar no site |
+| Criar branches, commits, pushes e pull requests para a branch da semana | Qualquer mudança no Supabase PRINCIPAL fora do workflow Publicar |
+| Fazer merge de branch de trabalho na branch da semana, com verificações verdes | Apagar projeto, banco, dados, branch da semana ou repositório |
+| Rodar testes, build e o app no localhost | Mudar visibilidade do repositório, plano, cobrança ou add-on pago |
+| Mudar configurações do Supabase TESTE (login, chaves de teste) e aplicar migrations nele | Criar, trocar ou revogar chaves e tokens |
+| Gravar segredos e variáveis no GitHub e na Vercel quando a tarefa pedir | Ligar serviço novo, mesmo gratuito |
+
+- Nunca mostre o valor de um token ou chave: nem em resposta, log, commit, teste ou descrição de PR.
+- Se algo parecer errado no estado dos serviços, por exemplo um merge fora do fluxo ou um site fora do ar, avise antes de corrigir.
+
+## 4. Acessos do Claude
+
+| Serviço | Como o Claude acessa | Onde fica a credencial |
+|---|---|---|
+| Git e GitHub | git e API REST do GitHub, com o login salvo no Git Credential Manager | Gerenciador de credenciais do Windows (conta `lucas-dev-19`) |
+| Vercel | API REST e `npx vercel` | `VERCEL_TOKEN` no `.env.local` |
+| Supabase | API de gestão (`api.supabase.com`) e chaves do projeto | `SUPABASE_ACCESS_TOKEN` no `.env.local` |
+| Google Gemini | SDK `@google/genai` | `GEMINI_API_KEY` no `.env.local` |
+| Cloudflare (TURN) | API do Cloudflare Realtime | `CLOUDFLARE_TURN_KEY_ID` e `CLOUDFLARE_TURN_API_TOKEN` no `.env.local` |
+
+- `gh`, Vercel CLI, Supabase CLI e `psql` não estão instalados. Use as APIs REST ou `npx`.
+- Os tokens do `.env.local` são do Lucas. Use para a tarefa pedida e nada além.
+
+## 5. Publicação e workflows (GitHub Actions)
+
+| Workflow | Quando roda | O que faz |
+|---|---|---|
+| Verificações | todo pull request e push na branch da semana | migrations, typecheck, testes e build |
+| Regras de branch | todo pull request | reprova PR para a `main` que não venha da branch da semana |
+| Publicar | push na branch da semana e na `main` | branch da semana: migra o TESTE. `main`: confere a origem, migra o TESTE, migra o PRINCIPAL e publica o site |
+| Saúde do site | a cada 6 h | consulta `/api/health` em `SITE_URL` e gera atividade no Supabase |
+
+- Quem publica o site é só o workflow **Publicar**. Não publique pela Vercel nem pelo painel; `vercel.json` desliga a publicação automática pelo GitHub.
+- Tudo chega ao PRINCIPAL depois de passar pelo TESTE. Se uma etapa do Publicar falha, as seguintes não rodam.
+- A configuração inicial da publicação é feita por `npm run publicar:configurar`. Ele cria o Supabase PRINCIPAL e grava as variáveis na Vercel e os segredos no GitHub. Detalhes em `PUBLICAR.md`.
+- Segredos do GitHub usados pelo Publicar: `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, `SUPABASE_DB_URL_TESTE`, `SUPABASE_DB_URL_PRINCIPAL`. Variável usada pelo Saúde do site: `SITE_URL`.
+
+## 6. Banco de dados e migrations
 
 - Ficam em `supabase/migrations/`, com nome **só de números**, 4 dígitos e em sequência: `0001.sql`, `0002.sql`, `0003.sql`.
 - Confira os nomes com `npm run migrations:verificar`.
@@ -48,16 +89,16 @@ Toda a interface é em português do Brasil. O projeto deve continuar 100% gratu
 - Não use `BEGIN`/`COMMIT` dentro do arquivo: `scripts/migrar.sh` já roda cada migration numa transação.
 - Toda tabela nova precisa de RLS ligado e de policies. Se o app escuta mudanças em tempo real, adicione a tabela à publicação `supabase_realtime`.
 - `tests/rls.test.ts` aplica todas as migrations num Postgres local (pglite). Adicione testes de RLS para tabelas novas.
+- Nunca rode SQL manualmente no PRINCIPAL. No TESTE, prefira o workflow; SQL manual só para investigar, nunca para mudar estrutura.
 
-## 4. Segredos
+## 7. Segredos
 
-- `GEMINI_API_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `CLOUDFLARE_TURN_KEY_ID` e `CLOUDFLARE_TURN_API_TOKEN` são só do servidor.
+- `GEMINI_API_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `CLOUDFLARE_TURN_KEY_ID` e `CLOUDFLARE_TURN_API_TOKEN` são só do servidor. `SUPABASE_ACCESS_TOKEN` e `VERCEL_TOKEN` são só do computador do Lucas e dos segredos do GitHub.
 - Nunca use o prefixo `NEXT_PUBLIC_` em segredo. Esse prefixo envia o valor para o navegador.
 - Nunca faça commit de `.env`, `.env.local` ou de qualquer `.env.*`; só `.env.example` entra no Git.
-- Nunca mostre o valor de uma chave em log, teste, commit ou resposta.
 - Código que lê segredo fica em rotas de API ou em `src/lib/gemini/server.ts` e `src/lib/ice.ts`. Esses arquivos nunca são importados por componente `"use client"`.
 
-## 5. Inteligência artificial (Google Gemini)
+## 8. Inteligência artificial (Google Gemini)
 
 - Use só o SDK oficial `@google/genai`. Não reintroduza a OpenAI nem outro provedor pago.
 - Modelos padrão, todos do nível gratuito:
@@ -69,32 +110,36 @@ Toda a interface é em português do Brasil. O projeto deve continuar 100% gratu
 - O modelo de voz transmite sem parar e não envia fim de turno. As legendas fecham por frase.
 - Para conferir a chave e os modelos reais, use `npm run testar:gemini`. Ele gasta um pouco da cota gratuita.
 
-## 6. Antes de abrir pull request
+## 9. Código e qualidade
 
-- `npm run typecheck`, `npm test` e `npm run build` precisam passar. O GitHub Actions roda tudo de novo.
 - Faça mudanças pequenas e focadas. Não recrie o projeto, não mude o design sem necessidade e não remova funcionalidades.
 - Não instale dependência sem necessidade.
-- Atualize `README.md` ou `PUBLICAR.md` quando mudar a configuração ou o processo de publicação.
+- Atualize a documentação quando mudar o comportamento:
+  - `README.md` para visão geral e como rodar;
+  - `PUBLICAR.md` para publicação e configuração;
+  - `ESCALABILIDADE.md` para limites e capacidade;
+  - este arquivo para regras.
 
-## 7. Custo zero
+## 10. Custo zero
 
 - Serviços usados, todos no plano gratuito:
   - Vercel Hobby;
   - Supabase Free, com 2 projetos;
   - Gemini, nível gratuito;
   - TURN da Cloudflare, 1.000 GB por mês;
-  - GitHub Actions, 2.000 minutos por mês em repositório privado.
+  - GitHub Actions: 2.000 minutos por mês em repositório privado, ilimitado em público.
 - Não adicione serviço, plano ou add-on pago sem pedir ao Lucas.
-- O Supabase Free pausa projetos parados há 7 dias. Para reativar, use o painel do Supabase.
+- O Supabase Free pausa projetos parados há 7 dias. O workflow Saúde do site ajuda a evitar isso; para reativar, use o painel do Supabase.
 
 ## Comandos
 
 | Comando | O que faz |
 |---|---|
 | `npm run dev` | app local em http://localhost:3000 usando o Supabase TESTE |
+| `npm run publico` | build de produção e servidor local na porta 3000 |
 | `npm run typecheck` / `npm test` / `npm run build` | verificações obrigatórias |
 | `npm run semana` | mostra o nome da branch da semana |
 | `npm run migrations:verificar` | confere os nomes das migrations |
-| `npm run contas:teste` | cria/repara duas contas de teste (português e espanhol), já amigas e com conversa aberta, no Supabase TESTE |
+| `npm run contas:teste` | cria ou repara duas contas de teste, em português e espanhol, já amigas e com conversa aberta, no Supabase TESTE |
 | `npm run testar:gemini` | testa o Gemini real com a chave do `.env.local` |
 | `npm run publicar:checar` / `npm run publicar:configurar` | confere os tokens / faz a configuração inicial da publicação |
