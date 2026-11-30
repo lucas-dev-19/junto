@@ -6,9 +6,10 @@
 # Só a main vai para o site público. Nada chega ao PRINCIPAL sem passar pelo TESTE,
 # e a main só publica commits que vieram de pull request da branch da semana.
 #
-# Segredos (Settings > Secrets and variables > Actions):
-#   VERCEL_TOKEN, VERCEL_ORG_ID, VERCEL_PROJECT_ID
-#   SUPABASE_DB_URL_TESTE, SUPABASE_DB_URL_PRINCIPAL  (string do Session pooler)
+# Segredos (Settings > Secrets and variables > Actions), todos gravados por `npm run publicar:configurar`:
+#   SUPABASE_DB_URL_TESTE, SUPABASE_DB_URL_PRINCIPAL  string do Session pooler de cada banco
+#   VERCEL_DEPLOY_HOOK                                gancho da Vercel que só publica a main (não expira)
+# Variável: SITE_URL (endereço público do site)
 name: Publicar
 
 on:
@@ -24,9 +25,6 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-  VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
-  VERCEL_TELEMETRY_DISABLED: "1"
   NEXT_TELEMETRY_DISABLED: "1"
 
 jobs:
@@ -123,16 +121,30 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-      - name: Publicar na Vercel (Production, Supabase PRINCIPAL)
+      # A Vercel faz o build da main com as variáveis de produção dela. O GitHub só pede a publicação,
+      # e só depois que os dois bancos foram migrados. Não precisa de token: o gancho só publica a main.
+      - name: Publicar na Vercel pelo gancho e esperar a versão nova entrar no ar
         env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          GANCHO: ${{ secrets.VERCEL_DEPLOY_HOOK }}
+          SITE: ${{ vars.SITE_URL }}
         run: |
-          if [ -z "$VERCEL_TOKEN" ] || [ -z "$VERCEL_PROJECT_ID" ]; then echo "::error::Faltam os segredos da Vercel (veja PUBLICAR.md)."; exit 1; fi
-          npx --yes vercel@65 pull --yes --environment=production --token="$VERCEL_TOKEN"
-          npx --yes vercel@65 build --prod --token="$VERCEL_TOKEN"
-          url=$(npx --yes vercel@65 deploy --prebuilt --prod --token="$VERCEL_TOKEN")
-          echo "### Site PRINCIPAL publicado: $url" >> "$GITHUB_STEP_SUMMARY"
+          if [ -z "$GANCHO" ]; then echo "::error::Falta o segredo VERCEL_DEPLOY_HOOK (rode npm run publicar:configurar)."; exit 1; fi
+          SITE="${SITE:-https://junto-omega.vercel.app}"
+          # O Next.js escreve a identificação da versão no começo de cada página: <!--ID-->
+          versao() { curl -fsS --max-time 20 "$SITE/login?v=$RANDOM" 2>/dev/null | head -c 300 | sed -nE 's/^<!DOCTYPE html><!--([^-]+)-->.*/\1/p'; }
+          antes=$(versao || true)
+          echo "Versão no ar antes: ${antes:-desconhecida}"
+          curl -fsS -X POST "$GANCHO" > /dev/null
+          echo "Publicação pedida à Vercel. Esperando a versão nova entrar no ar…"
+          for i in $(seq 1 60); do
+            sleep 15
+            agora=$(versao || true)
+            if [ -n "$agora" ] && [ "$agora" != "$antes" ]; then
+              echo "Versão nova no ar: $agora"
+              curl -fsS --max-time 20 "$SITE/api/health"; echo
+              echo "### Site publicado: $SITE (versão $agora)" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          done
+          echo "::error::A versão nova não entrou no ar em 15 minutos. Veja os deploys no painel da Vercel."
+          exit 1

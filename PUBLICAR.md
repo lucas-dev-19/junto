@@ -16,7 +16,9 @@ Serviços gratuitos: Vercel Hobby para o site (projeto `junto`, time `lucas-a6f2
 Quem publica é o workflow **Publicar** do GitHub Actions.
 
 - **Push na branch da semana:** verifica o código e atualiza o banco TESTE, que o seu localhost usa. Não publica site.
-- **Merge da branch da semana na `main`:** verifica o código e confere que ele veio da branch da semana. Depois atualiza o banco TESTE, atualiza o banco PRINCIPAL e publica o site na Vercel.
+- **Merge da branch da semana na `main`:** verifica o código e confere que ele veio da branch da semana. Depois atualiza o banco TESTE e o banco PRINCIPAL. Por fim, chama o gancho de publicação da Vercel e espera a versão nova entrar no ar.
+
+A publicação não depende de token: o gancho `VERCEL_DEPLOY_HOOK` só sabe publicar a `main` e não expira. A Vercel faz o build com as variáveis de produção que ela já guarda.
 
 Se uma etapa falha, as seguintes não rodam. Por isso nada chega ao PRINCIPAL sem passar pelo TESTE.
 
@@ -29,8 +31,8 @@ A regra **main protegida** do GitHub completa isso: ninguém faz push direto na 
 | Vercel: projeto `junto` com as variáveis de produção do Supabase PRINCIPAL e do Gemini | pronto |
 | Vercel: publicação automática pelo GitHub desligada (`vercel.json`); quem publica é o workflow | pronto |
 | Supabase PRINCIPAL: cadastro sem confirmação de e-mail e login liberado para o site | pronto |
-| Supabase PRINCIPAL: migration 0001 registrada; 0002 a 0004 entram pelo workflow | pronto |
-| GitHub: segredos `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, `SUPABASE_DB_URL_PRINCIPAL` e variável `SITE_URL` | pronto |
+| Supabase PRINCIPAL: migrations aplicadas pelo workflow a cada publicação | pronto |
+| GitHub: segredos `SUPABASE_DB_URL_PRINCIPAL`, `SUPABASE_DB_URL_TESTE` e `VERCEL_DEPLOY_HOOK`, e variável `SITE_URL` | pronto |
 | GitHub: regra "main protegida"; GitHub Pages desligado | pronto |
 | Supabase TESTE: cadastro sem confirmação de e-mail, login liberado para o localhost, segredo `SUPABASE_DB_URL_TESTE` e `.env.local` apontando para ele | pronto |
 | TURN da Cloudflare: chave `junto` criada e variáveis gravadas na produção da Vercel | pronto |
@@ -62,7 +64,7 @@ Cada token fica no `.env.local` do seu computador, que nunca vai para o Git. O a
 4. Escolha a validade mais longa que aparecer e clique em **Create**.
 5. Copie o token. Ele só aparece uma vez.
 6. Cole no `.env.local`, na linha `VERCEL_TOKEN=`.
-7. **Não apague o token antigo ainda:** o GitHub Actions usa ele para publicar. O Claude troca por um novo e avisa quando puder apagar.
+7. Esse token é só do Claude, no seu computador. A publicação pelo GitHub não usa token da Vercel.
 
 ### 3. Cloudflare
 
@@ -128,5 +130,5 @@ No GitHub, abra o pull request da branch da semana para a `main` e faça o merge
 | Chamada conecta mas fica muda ou sem vídeo | Falta o TURN da Cloudflare, ou alguém não permitiu microfone e câmera. |
 | Workflow Publicar vermelho | Abra o log da etapa que falhou. Se faltar segredo, rode `npm run publicar:configurar`. |
 | Merge bloqueado na `main` | A regra "main protegida" exige PR da branch da semana com as verificações verdes. |
-| Token da Vercel expirou | Crie outro, cole no `.env.local` e rode `npm run publicar:configurar`. |
+| Etapa "Site PRINCIPAL" vermelha | A Vercel não pôs a versão nova no ar em 15 minutos. Veja o build no painel da Vercel. Se o gancho sumiu, `npm run publicar:configurar` cria outro. |
 | Vercel Hobby | É para uso pessoal e não comercial. |
