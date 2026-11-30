@@ -296,3 +296,27 @@ describe("segurança (0005)", () => {
     await db.exec(readFileSync(join(__dirname, "../supabase/migrations/0005.sql"), "utf8"));
   });
 });
+
+describe("canal privado da chamada (0006)", () => {
+  const q = <T = unknown>(user: string, sql: string) => as(user, () => db.query<T>(sql)) as Promise<{ rows: T[] }>;
+  const pode = async (user: string, topico: string) =>
+    (await q<{ ok: boolean }>(user, `select public.pode_usar_canal_da_chamada('${topico}') as ok`)).rows[0].ok;
+
+  it("só quem faz parte da chamada usa o canal; tópico estranho é recusado sem erro", async () => {
+    const DANI = "00000000-0000-0000-0000-00000000000d";
+    // A chamada do bloco 0002: Lucas ligou, Eva atendeu e Dani foi convidado.
+    const call = (await db.query<{ id: string }>(
+      `select c.id from calls c join call_invites i on i.call_id = c.id where c.caller_id = '${LUCAS}' and i.user_id = '${DANI}' limit 1`)).rows[0].id;
+    expect(await pode(LUCAS, `call:${call}`)).toBe(true);
+    expect(await pode(EVA, `call:${call}`)).toBe(true);
+    expect(await pode(DANI, `call:${call}`)).toBe(true); // convidado
+    expect(await pode(MARIA, `call:${call}`)).toBe(false); // estranha
+    expect(await pode(LUCAS, "call:nao-e-uuid")).toBe(false);
+    expect(await pode(LUCAS, `shell:${LUCAS}`)).toBe(false);
+    expect(await pode(LUCAS, `call:${call}'; select 1; --`.replace(/'/g, "''"))).toBe(false);
+  });
+
+  it("a migration 0006 pode ser aplicada de novo sem erro", async () => {
+    await db.exec(readFileSync(join(__dirname, "../supabase/migrations/0006.sql"), "utf8"));
+  });
+});
