@@ -152,22 +152,32 @@ else {
 
 // ================================================================ 4. Vercel (site = PRINCIPAL)
 log("4. Vercel");
-const { data: proj } = await vc("GET", `/v9/projects/${VERCEL_PROJECT_ID}`);
+const { data: proj } = await vc("GET", `/v9/projects/${VERCEL_PROJECT_ID}?teamId=${VERCEL_ORG_ID}`);
 const temEnv = (k) => (proj.env ?? []).some((e) => e.key === k && (e.target ?? []).includes("production"));
 const faltando = ["NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY", "GEMINI_API_KEY"].filter((k) => !temEnv(k));
 if (faltando.length) pendencias.push(`Vercel: faltam variáveis de produção ${faltando.join(", ")}`);
 if (env.CLOUDFLARE_TURN_KEY_ID && env.CLOUDFLARE_TURN_API_TOKEN && !temEnv("CLOUDFLARE_TURN_KEY_ID")) {
   if (SO_CHECAR) pendencias.push("Vercel: gravar as variáveis de TURN");
   else {
-    await vc("POST", `/v10/projects/${VERCEL_PROJECT_ID}/env?upsert=true`, ["CLOUDFLARE_TURN_KEY_ID", "CLOUDFLARE_TURN_API_TOKEN"]
+    await vc("POST", `/v10/projects/${VERCEL_PROJECT_ID}/env?upsert=true&teamId=${VERCEL_ORG_ID}`, ["CLOUDFLARE_TURN_KEY_ID", "CLOUDFLARE_TURN_API_TOKEN"]
       .map((key) => ({ key, value: env[key], type: "sensitive", target: ["production"] })));
     log("  Vercel: variáveis de TURN gravadas em produção (valem no próximo deploy)");
   }
 } else log("  Vercel: variáveis de produção conferidas");
-for (const [nome, valor] of [["VERCEL_TOKEN", env.VERCEL_TOKEN], ["VERCEL_ORG_ID", VERCEL_ORG_ID], ["VERCEL_PROJECT_ID", VERCEL_PROJECT_ID]]) {
-  if (temSegredo(nome)) continue;
-  if (SO_CHECAR) pendencias.push(`gravar o segredo ${nome}`); else await gravarSegredo(nome, valor);
+// Publicação sem token no GitHub: um gancho da Vercel que só publica a main e não expira.
+const NOME_GANCHO = "github-actions-publicar";
+let gancho = (proj.link?.deployHooks ?? []).find((h) => h.name === NOME_GANCHO && h.ref === "main");
+if (!gancho) {
+  if (SO_CHECAR) pendencias.push("Vercel: criar o gancho de publicação da main");
+  else {
+    const { data } = await vc("POST", `/v1/projects/${VERCEL_PROJECT_ID}/deploy-hooks?teamId=${VERCEL_ORG_ID}`, { name: NOME_GANCHO, ref: "main" });
+    gancho = (data.link?.deployHooks ?? []).find((h) => h.name === NOME_GANCHO);
+    log("  Vercel: gancho de publicação da main criado");
+  }
 }
+if (gancho && !temSegredo("VERCEL_DEPLOY_HOOK")) {
+  if (SO_CHECAR) pendencias.push("gravar o segredo VERCEL_DEPLOY_HOOK"); else await gravarSegredo("VERCEL_DEPLOY_HOOK", gancho.url);
+} else if (gancho) log("  GitHub: VERCEL_DEPLOY_HOOK já existe");
 const v = await gh("GET", `/repos/${REPO}/actions/variables/SITE_URL`, undefined, [404]);
 if (v.status === 404) { if (SO_CHECAR) pendencias.push("criar a variável SITE_URL"); else await gh("POST", `/repos/${REPO}/actions/variables`, { name: "SITE_URL", value: SITE }); }
 
