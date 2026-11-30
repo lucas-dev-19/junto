@@ -32,14 +32,14 @@ export function ChatView({ conversationId, meId, myLanguage, other }: { conversa
   const requestTranslation = useCallback(async (id: string) => {
     try {
       const r = await fetch("/api/translate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message_id: id }) });
-      const body = (await r.json().catch(() => null)) as { results?: { target_language: string; status: string; reason?: string; translated_text?: string }[] } | null;
+      const body = (await r.json().catch(() => null)) as { reason?: string; results?: { target_language: string; status: string; reason?: string; translated_text?: string }[] } | null;
       const mineOk = body?.results?.find((x) => x.target_language === myLanguage && x.status === "ok" && x.translated_text);
       // Sem chave de serviço no servidor a tradução vem na resposta (não fica gravada): mostramos direto.
       if (mineOk?.translated_text) { setTr((c) => (c[id]?.status === "ok" ? c : { ...c, [id]: { id: `local-${id}`, message_id: id, target_language: myLanguage, translated_text: mineOk.translated_text!, status: "ok" } })); return; }
       const failed = body?.results?.find((x) => x.status === "failed");
       // O original continua visível; só explicamos, em linguagem simples, por que não houve tradução.
       if (failed || r.status >= 400) {
-        const reason = failed?.reason ?? (r.status === 429 ? "throttled" : r.status === 503 ? "not_configured" : "unavailable");
+        const reason = failed?.reason ?? body?.reason ?? (r.status === 429 ? "throttled" : r.status === 503 ? "not_configured" : "unavailable");
         setErr(translationErrorMessage(reason));
         setTr((c) => (c[id] ? c : { ...c, [id]: { id: `local-${id}`, message_id: id, target_language: myLanguage, translated_text: null, status: "failed" } }));
       }

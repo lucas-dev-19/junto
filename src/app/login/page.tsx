@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { AuthShell } from "@/components/AuthShell";
 import { Button, Field } from "@/components/ui";
+import { caminhoInterno } from "@/lib/redirect";
 
 function Form() {
   const router = useRouter();
@@ -18,8 +19,7 @@ function Form() {
     const { error } = await createClient().auth.signInWithPassword({ email, password });
     setBusy(false);
     if (error) return setError("E-mail ou senha incorretos.");
-    const next = params.get("next");
-    router.replace(next && next.startsWith("/") && !next.startsWith("//") ? next : "/");
+    router.replace(caminhoInterno(params.get("next")));
     router.refresh();
   }
   return (

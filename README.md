@@ -56,7 +56,7 @@ Para testar dois usuários, rode `npm run contas:teste` (aplique antes a migrati
 
 ## Segurança
 
-RLS em todas as tabelas; conversas só para membros; traduções só gravadas pelo servidor; bloqueio impede novas mensagens e chamadas; denúncias; validação com zod; rate limit nas rotas de tradução; cabeçalhos de segurança; chamadas não são gravadas; aviso de processamento de áudio em *Ajustes*. **Não há criptografia ponta a ponta** (incompatível com tradução no servidor) e o app não afirma isso.
+RLS em todas as tabelas; conversas só para membros; traduções só gravadas pelo servidor; bloqueio impede novas mensagens e chamadas; denúncias; validação com zod; limite por minuto e teto diário por pessoa nas rotas de tradução (1.000 traduções de texto e 100 sessões de voz por dia); o app só altera as colunas que a interface usa e chamada encerrada não volta a ficar ativa (migration `0005`); redirecionamento depois do login só para caminhos do próprio site; cabeçalhos de segurança; chamadas não são gravadas; aviso de processamento de áudio em *Ajustes*. **Não há criptografia ponta a ponta** (incompatível com tradução no servidor) e o app não afirma isso.
 
 ## O que foi testado (e como)
 
@@ -78,7 +78,7 @@ RLS em todas as tabelas; conversas só para membros; traduções só gravadas pe
 - **Privacidade no nível gratuito**: no plano gratuito, o Google pode usar o conteúdo enviado para melhorar os próprios produtos. O aviso em *Ajustes* foi atualizado. Para dados sensíveis, ative o faturamento no projeto do Google AI Studio.
 - **Chamadas WebRTC entre dois navegadores reais** e em celulares: código escrito, não exercitado. Teste em Chrome e Safari/iOS.
 - Critérios de aceitação 1–8 e 10 dependem desses testes manuais; o 9 (sem credenciais expostas) foi verificado no bundle.
-- Melhorias conhecidas: rate limit em memória (use Redis em produção); lista de bloqueados mostra id curto (a RLS oculta o perfil); sem notificação fora do app aberto; sem paginação além das últimas 200 mensagens.
+- Melhorias conhecidas: o canal de sinalização da chamada ainda é público (quem souber o ID da chamada consegue entrar no canal); lista de bloqueados mostra id curto (a RLS oculta o perfil); sem notificação fora do app aberto; sem paginação além das últimas 200 mensagens.
 
 
 ## Testar com outras pessoas (temporário, sem publicar)
@@ -94,4 +94,4 @@ Uso de redes diferentes (4G, outro Wi-Fi) exige servidor TURN, senão a chamada 
 
 ## Escala e estabilidade
 
-Leia `ESCALABILIDADE.md` (limites dos serviços, contas de capacidade, checklist antes de abrir para muita gente). Em resumo: `GET /api/health` serve de monitor (200 ou 503), as migrations `0002` a `0004` precisam estar aplicadas, e o limite de uso, os índices e a proteção contra abuso vêm na `0004`.
+Leia `ESCALABILIDADE.md` (limites dos serviços, contas de capacidade, checklist antes de abrir para muita gente). Em resumo: `GET /api/health` serve de monitor (200 ou 503), as migrations `0002` a `0005` precisam estar aplicadas; o limite de uso, os índices e a proteção contra abuso vêm na `0004`, e as correções de segurança na `0005`.
