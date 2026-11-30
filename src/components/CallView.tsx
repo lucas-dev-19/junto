@@ -65,7 +65,8 @@ export function CallView({ callId, conversationId, meId, isCaller, initialStatus
     const sid = Math.random().toString(36).slice(2);
     const rts = runtimes.current;
     const profiles = new Map<string, Profile>(initialPeers.map((p) => [p.id, p]));
-    const channel = supabase.channel(`call:${callId}`, { config: { presence: { key: meId }, broadcast: { self: false } } });
+    // Canal privado: só quem faz parte da chamada entra (policies em realtime.messages, migration 0006).
+    const channel = supabase.channel(`call:${callId}`, { config: { private: true, presence: { key: meId }, broadcast: { self: false } } });
 
     const update = (id: string, fn: (v: PeerView) => PeerView) => setPeers((cur) => (cur[id] ? { ...cur, [id]: fn(cur[id]) } : cur));
     const patch = (id: string, p: Partial<PeerView>) => update(id, (v) => ({ ...v, ...p }));
@@ -265,6 +266,7 @@ export function CallView({ callId, conversationId, meId, isCaller, initialStatus
       const ice = await fetch("/api/ice").then((r) => r.json()).catch(() => null);
       if (ice?.iceServers?.length) iceServers = ice.iceServers;
       if (startVideoRef.current) await setCamera(true);
+      await supabase.realtime.setAuth(); // canal privado: o Realtime confere o login de quem entra
 
       channel
         .on("broadcast", { event: "offer" }, async ({ payload }) => {
@@ -320,6 +322,8 @@ export function CallView({ callId, conversationId, meId, isCaller, initialStatus
           if (st === "declined" || st === "ended" || st === "missed") void finish(false);
         })
         .subscribe(async (s) => {
+          // Recusado pelo canal privado (por exemplo, convite desfeito): não fica esperando para sempre.
+          if (s === "CHANNEL_ERROR" && !subscribed && !cancelled) { setError("Não foi possível entrar na chamada. Tente de novo."); return; }
           if (s !== "SUBSCRIBED") return;
           subscribed = true;
           await channel.track({ lang: myLangRef.current, sid, video: startVideoRef.current });
