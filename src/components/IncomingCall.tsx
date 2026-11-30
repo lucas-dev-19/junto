@@ -60,8 +60,9 @@ export function IncomingCall({ me, onAccepted }: { me: Profile; onAccepted(id: s
       else onAccepted(id);
       return;
     }
-    await supabase.from("calls").update(accept ? { status: "active", answered_at: new Date().toISOString() } : { status: "declined", ended_at: new Date().toISOString() }).eq("id", id);
-    if (accept) onAccepted(id);
+    // Se a chamada já terminou (quem ligou desistiu), o banco recusa: não abre uma chamada morta.
+    const { error } = await supabase.from("calls").update(accept ? { status: "active", answered_at: new Date().toISOString() } : { status: "declined", ended_at: new Date().toISOString() }).eq("id", id);
+    if (accept && !error) onAccepted(id);
   };
   return (
     <div role="alertdialog" aria-label={call.invite ? "Convite para chamada" : "Chamada recebida"} className="fixed inset-x-4 top-4 z-50 mx-auto flex max-w-md items-center gap-3 rounded-3xl bg-tinta p-4 text-white shadow-xl">

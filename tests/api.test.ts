@@ -167,3 +167,24 @@ describe("/api/translate", () => {
     expect(f).not.toHaveBeenCalled();
   });
 });
+
+describe("teto diário por pessoa", () => {
+  it("tradução de texto: depois do teto diário responde 429 com motivo daily_limit", async () => {
+    const { LIMITE_DIARIO, rateLimit, UM_DIA } = await import("@/lib/rate-limit");
+    // Sem banco no teste, o limitador local conta; enche o balde diário deste usuário.
+    for (let i = 0; i < LIMITE_DIARIO.traducoes; i++) rateLimit("translate-dia:u1", LIMITE_DIARIO.traducoes, UM_DIA * 1000);
+    const res = await translatePOST(req({ message_id: ID }));
+    expect(res.status).toBe(429);
+    expect(await res.json()).toEqual({ error: "rate_limited", reason: "daily_limit" });
+  });
+  it("tradução de voz: depois do teto diário não emite token", async () => {
+    const { LIMITE_DIARIO, rateLimit, UM_DIA } = await import("@/lib/rate-limit");
+    process.env.GEMINI_API_KEY = "AIza-PERMANENTE";
+    const f = vi.fn(); vi.stubGlobal("fetch", f);
+    for (let i = 0; i < LIMITE_DIARIO.sessoesDeVoz; i++) rateLimit("call-session-dia:u1", LIMITE_DIARIO.sessoesDeVoz, UM_DIA * 1000);
+    const res = await sessionPOST(req({ call_id: ID, target_language: "es" }));
+    expect(res.status).toBe(429);
+    expect((await res.json()).reason).toBe("daily_limit");
+    expect(f).not.toHaveBeenCalled();
+  });
+});
