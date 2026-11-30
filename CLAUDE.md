@@ -15,8 +15,8 @@ Toda a interface e toda a comunicação com o Lucas são em português do Brasil
 
 | Ambiente | Onde roda | Supabase | Branches |
 |---|---|---|---|
-| TESTE | só no localhost (`npm run dev`) | projeto TESTE | branch da semana e branches de trabalho |
-| PRINCIPAL | site público na Vercel | projeto PRINCIPAL | só a `main` |
+| TESTE | só no localhost (`npm run dev`) | `junto-teste` | branch da semana e branches de trabalho |
+| PRINCIPAL | site público: https://junto-omega.vercel.app | `wkyzanpxhvgbywtmjqri` | só a `main` |
 
 - **Só o código da `main` vai para o site.** Todo o resto é testado no localhost.
 - Nunca coloque chaves do PRINCIPAL no `.env.local`.
@@ -36,11 +36,19 @@ Toda a interface e toda a comunicação com o Lucas são em português do Brasil
 - Não use a branch da semana como prefixo com barra, como `s2_novembro/ajuste`. O Git não aceita isso enquanto `s2_novembro` existir.
 - **Nunca** faça commit, push ou merge direto na `main`.
 - **Nunca** faça merge de pull request com verificação vermelha. "Regras de branch" vermelho significa que o PR está indo para o lugar errado: feche e abra de novo para a branch da semana.
-- O GitHub só bloqueia esses erros sozinho se o repositório for público ou tiver plano Pro. Sem isso, respeitar o fluxo é obrigação nossa.
+- O repositório é público, por decisão do Lucas em 30/11/2026. A regra **main protegida** do GitHub bloqueia push direto, apagar a `main` e merge sem as verificações "Typecheck, testes e build" e "main só recebe a branch da semana" verdes. Ninguém tem exceção.
 - Depois do merge na branch da semana, a branch de trabalho pode ser apagada. As branches da semana ficam como histórico.
 - Commits e pull requests em português, com título curto que diga o que muda. Um assunto por commit.
 
 ## 3. O que o Claude pode fazer sozinho e o que precisa pedir
+
+**Dinheiro: qualquer coisa que possa gerar cobrança precisa da aprovação do Lucas antes.** Isso inclui:
+
+- criar projeto, recurso ou serviço em conta ou plano pago;
+- mudar plano, ligar add-on, comprar domínio ou cadastrar cartão;
+- qualquer ação que faça um serviço passar do limite gratuito.
+
+Na dúvida se algo custa, pergunte antes de fazer.
 
 | Pode fazer sem perguntar | Precisa da confirmação do Lucas |
 |---|---|
@@ -59,10 +67,11 @@ Toda a interface e toda a comunicação com o Lucas são em português do Brasil
 | Serviço | Como o Claude acessa | Onde fica a credencial |
 |---|---|---|
 | Git e GitHub | git e API REST do GitHub, com o login salvo no Git Credential Manager | Gerenciador de credenciais do Windows (conta `lucas-dev-19`) |
-| Vercel | API REST e `npx vercel` | `VERCEL_TOKEN` no `.env.local` |
+| Vercel (projeto `junto`, time `lucas-a6f2`) | API REST e `npx vercel` | `VERCEL_TOKEN` no `.env.local` |
 | Supabase | API de gestão (`api.supabase.com`) e chaves do projeto | `SUPABASE_ACCESS_TOKEN` no `.env.local` |
 | Google Gemini | SDK `@google/genai` | `GEMINI_API_KEY` no `.env.local` |
-| Cloudflare (TURN) | API do Cloudflare Realtime | `CLOUDFLARE_TURN_KEY_ID` e `CLOUDFLARE_TURN_API_TOKEN` no `.env.local` |
+| Cloudflare: conta | API da Cloudflare, para criar a chave de TURN | `CLOUDFLARE_API_TOKEN` no `.env.local` |
+| Cloudflare: TURN | API do Cloudflare Realtime | `CLOUDFLARE_TURN_KEY_ID` e `CLOUDFLARE_TURN_API_TOKEN` no `.env.local` |
 
 - `gh`, Vercel CLI, Supabase CLI e `psql` não estão instalados. Use as APIs REST ou `npx`.
 - Os tokens do `.env.local` são do Lucas. Use para a tarefa pedida e nada além.
@@ -76,7 +85,8 @@ Toda a interface e toda a comunicação com o Lucas são em português do Brasil
 | Publicar | push na branch da semana e na `main` | branch da semana: migra o TESTE. `main`: confere a origem, migra o TESTE, migra o PRINCIPAL e publica o site |
 | Saúde do site | a cada 6 h | consulta `/api/health` em `SITE_URL` e gera atividade no Supabase |
 
-- Quem publica o site é só o workflow **Publicar**. Não publique pela Vercel nem pelo painel; `vercel.json` desliga a publicação automática pelo GitHub.
+- Quem publica o site é só o workflow **Publicar**. Não publique pela Vercel nem pelo painel, nem com "Redeploy"; `vercel.json` desliga a publicação automática pelo GitHub.
+- O GitHub Pages fica desligado: ele não roda o app, só exporia os arquivos do repositório.
 - Tudo chega ao PRINCIPAL depois de passar pelo TESTE. Se uma etapa do Publicar falha, as seguintes não rodam.
 - A configuração inicial da publicação é feita por `npm run publicar:configurar`. Ele cria o Supabase PRINCIPAL e grava as variáveis na Vercel e os segredos no GitHub. Detalhes em `PUBLICAR.md`.
 - Segredos do GitHub usados pelo Publicar: `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, `SUPABASE_DB_URL_TESTE`, `SUPABASE_DB_URL_PRINCIPAL`. Variável usada pelo Saúde do site: `SITE_URL`.
@@ -93,7 +103,8 @@ Toda a interface e toda a comunicação com o Lucas são em português do Brasil
 
 ## 7. Segredos
 
-- `GEMINI_API_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `CLOUDFLARE_TURN_KEY_ID` e `CLOUDFLARE_TURN_API_TOKEN` são só do servidor. `SUPABASE_ACCESS_TOKEN` e `VERCEL_TOKEN` são só do computador do Lucas e dos segredos do GitHub.
+- `GEMINI_API_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `CLOUDFLARE_TURN_KEY_ID` e `CLOUDFLARE_TURN_API_TOKEN` são só do servidor. `SUPABASE_ACCESS_TOKEN`, `VERCEL_TOKEN` e `CLOUDFLARE_API_TOKEN` são só do computador do Lucas e dos segredos do GitHub.
+- O repositório é público: nada secreto pode entrar em código, teste, documentação, issue ou descrição de PR.
 - Nunca use o prefixo `NEXT_PUBLIC_` em segredo. Esse prefixo envia o valor para o navegador.
 - Nunca faça commit de `.env`, `.env.local` ou de qualquer `.env.*`; só `.env.example` entra no Git.
 - Código que lê segredo fica em rotas de API ou em `src/lib/gemini/server.ts` e `src/lib/ice.ts`. Esses arquivos nunca são importados por componente `"use client"`.
@@ -127,8 +138,8 @@ Toda a interface e toda a comunicação com o Lucas são em português do Brasil
   - Supabase Free, com 2 projetos;
   - Gemini, nível gratuito;
   - TURN da Cloudflare, 1.000 GB por mês;
-  - GitHub Actions: 2.000 minutos por mês em repositório privado, ilimitado em público.
-- Não adicione serviço, plano ou add-on pago sem pedir ao Lucas.
+  - GitHub Actions: ilimitado, porque o repositório é público.
+- Não adicione serviço, plano ou add-on pago sem pedir ao Lucas. Veja a regra do dinheiro na seção 3.
 - O Supabase Free pausa projetos parados há 7 dias. O workflow Saúde do site ajuda a evitar isso; para reativar, use o painel do Supabase.
 
 ## Comandos

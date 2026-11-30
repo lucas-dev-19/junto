@@ -1,95 +1,92 @@
 # Publicar o Junto de graça
 
-Tudo aqui usa planos gratuitos e nenhum passo pede cartão de crédito.
+Tudo aqui usa planos gratuitos. Qualquer passo que possa custar dinheiro precisa da aprovação do Lucas antes.
 
-| Ambiente | Onde roda | Banco e login | Branch |
+| Ambiente | Onde roda | Supabase | Branch |
 |---|---|---|---|
-| TESTE | só no seu computador: http://localhost:3000 | Supabase `wkyzanpxhvgbywtmjqri` | branch da semana e as outras |
-| PRINCIPAL | site público: https://junto-lucasdev19.vercel.app | Supabase `junto-principal` | só a `main` |
+| PRINCIPAL | site público: https://junto-omega.vercel.app | `wkyzanpxhvgbywtmjqri` ("lucas-dev-19's Project", us-east-1) | só a `main` |
+| TESTE | só no seu computador: http://localhost:3000 | `junto-teste`, em São Paulo, **ainda não criado** | branch da semana e as outras |
 
 **Só o código da `main` vai para o site.** O resto é testado no localhost.
 
-Serviços gratuitos: Vercel Hobby para o site, Supabase Free para o banco e o login, Gemini para a tradução e Cloudflare para o TURN das chamadas. O código fica no GitHub, num repositório privado.
+Serviços gratuitos: Vercel Hobby para o site (projeto `junto`, time `lucas-a6f2`), Supabase Free para o banco e o login, Gemini para a tradução e Cloudflare para o TURN das chamadas. O código fica no GitHub, num repositório público.
 
 ## Como a publicação funciona
 
-Quem publica é o workflow **Publicar** do GitHub Actions. Ninguém precisa clicar em painel.
+Quem publica é o workflow **Publicar** do GitHub Actions.
 
 - **Push na branch da semana:** verifica o código e atualiza o banco TESTE, que o seu localhost usa. Não publica site.
-- **Merge da branch da semana na `main`:** verifica o código e confere que ele veio da branch da semana. Depois atualiza o banco TESTE, atualiza o banco PRINCIPAL e publica o site.
+- **Merge da branch da semana na `main`:** verifica o código e confere que ele veio da branch da semana. Depois atualiza o banco TESTE, atualiza o banco PRINCIPAL e publica o site na Vercel.
 
 Se uma etapa falha, as seguintes não rodam. Por isso nada chega ao PRINCIPAL sem passar pelo TESTE.
 
-## Configuração inicial (uma vez só)
+A regra **main protegida** do GitHub completa isso: ninguém faz push direto na `main`, e o merge só sai com as verificações "Typecheck, testes e build" e "main só recebe a branch da semana" verdes. Não há exceção, nem para o dono do repositório.
 
-Você só precisa criar dois tokens. O resto é automático.
+## O que já está configurado
 
-1. **Token do Supabase:** abra https://supabase.com/dashboard/account/tokens, clique em **Generate new token**, dê o nome `junto` e copie.
-2. **Token da Vercel:**
-   1. Crie a conta em https://vercel.com/signup com **Continue with GitHub**, usando a conta `lucas-dev-19`, no plano **Hobby**, que é gratuito.
-   2. Abra https://vercel.com/account/tokens e crie um token chamado `junto-github`, no escopo da sua conta.
-   3. Escolha a validade mais longa que aparecer e copie o token.
-3. Cole os dois no `.env.local`, nas linhas que já estão lá. Não mande os tokens pelo chat.
-   ```
-   SUPABASE_ACCESS_TOKEN=cole_aqui
-   VERCEL_TOKEN=cole_aqui
-   ```
-4. Rode `npm run publicar:configurar` ou peça ao Claude. O comando faz o seguinte, sem mostrar nenhum segredo:
-   - cria o projeto Supabase `junto-principal` em São Paulo, se ele ainda não existir;
-   - desliga a confirmação de e-mail nos dois projetos, porque o e-mail grátis do Supabase só chega para a sua equipe;
-   - libera o localhost no login do TESTE e o endereço do site no login do PRINCIPAL;
-   - cria o projeto na Vercel e grava as variáveis do site, que usa o Supabase PRINCIPAL;
-   - gera senhas novas para os bancos e grava no GitHub os segredos que o workflow usa;
-   - preenche a chave secret do Supabase TESTE no seu `.env.local`.
+| Item | Situação |
+|---|---|
+| Vercel: projeto `junto` com as variáveis de produção do Supabase PRINCIPAL e do Gemini | pronto |
+| Vercel: publicação automática pelo GitHub desligada (`vercel.json`); quem publica é o workflow | pronto |
+| Supabase PRINCIPAL: cadastro sem confirmação de e-mail e login liberado para o site | pronto |
+| Supabase PRINCIPAL: migration 0001 registrada; 0002 a 0004 entram pelo workflow | pronto |
+| GitHub: segredos `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, `SUPABASE_DB_URL_PRINCIPAL` e variável `SITE_URL` | pronto |
+| GitHub: regra "main protegida"; GitHub Pages desligado | pronto |
+| Supabase TESTE (`junto-teste`) e segredo `SUPABASE_DB_URL_TESTE` | **falta**: o token do Supabase precisa de permissão de organização |
+| TURN da Cloudflare | **falta**: o token da Cloudflare precisa da permissão Realtime/Calls: Edit |
 
-   Para só conferir os tokens, sem mudar nada, use `npm run publicar:checar`.
+Enquanto o TESTE não existir, o workflow Publicar para na etapa "Banco TESTE", e nada novo chega ao site.
 
-### TURN gratuito da Cloudflare (opcional, recomendado)
+## Configurar o que falta
 
-Sem TURN, a chamada pode não conectar quando alguém está no 4G ou numa rede de empresa.
+Os tokens ficam no `.env.local` do seu computador, que nunca vai para o Git.
 
-1. Crie uma conta gratuita em https://dash.cloudflare.com.
-2. Abra **Realtime**, depois **TURN Server**, e crie uma chave chamada `junto`.
-3. Cole o Turn Token ID em `CLOUDFLARE_TURN_KEY_ID` e o API Token em `CLOUDFLARE_TURN_API_TOKEN`, no `.env.local`.
-4. Rode `npm run publicar:configurar` de novo.
+1. **Supabase:** em https://supabase.com/dashboard/account/tokens, crie um token com acesso à organização. Ele precisa poder ler a organização e criar projetos. Cole em `SUPABASE_ACCESS_TOKEN`.
+2. **Cloudflare:** em https://dash.cloudflare.com/profile/api-tokens, crie um token com a permissão **Realtime / Calls: Edit** na sua conta e cole em `CLOUDFLARE_API_TOKEN`. Outra opção é criar a chave em *Realtime → TURN Server* e colar o ID em `CLOUDFLARE_TURN_KEY_ID` e o token em `CLOUDFLARE_TURN_API_TOKEN`.
+3. Rode `npm run publicar:configurar` ou peça ao Claude. Ele:
+   - confere se a organização do Supabase é gratuita e só então cria o `junto-teste`. Se não for gratuita, para e avisa;
+   - desliga a confirmação de e-mail no TESTE e libera o localhost;
+   - grava o segredo `SUPABASE_DB_URL_TESTE` no GitHub;
+   - troca o seu `.env.local` para o TESTE, porque as chaves do PRINCIPAL não ficam no computador;
+   - cria a chave de TURN e grava as variáveis dela na Vercel.
 
-São 1.000 GB grátis por mês. Uma chamada só de áudio gasta cerca de 30 a 50 MB por hora.
+Para só conferir, sem mudar nada, use `npm run publicar:checar`.
 
 ## Testar no localhost
 
 1. `npm run dev` e abra http://localhost:3000.
-2. Para simular duas pessoas, use duas janelas, uma delas anônima, com dois e-mails e idiomas diferentes.
+2. `npm run contas:teste` cria duas contas de teste, em português e espanhol, já amigas e com conversa aberta.
 3. O banco TESTE recebe as migrations sozinho a cada push na branch da semana.
 
 ## Publicar no site
 
-No GitHub, abra o pull request da branch da semana para a `main` e clique em **Merge**. O workflow Publicar faz o resto. Acompanhe em *Actions → Publicar*. Em poucos minutos o site é atualizado.
+No GitHub, abra o pull request da branch da semana para a `main` e faça o merge quando as verificações ficarem verdes. O workflow Publicar faz o resto; acompanhe em *Actions → Publicar*.
 
 ## Usar com outra pessoa
 
-1. Mande o endereço do site para a outra pessoa. O microfone só funciona em HTTPS, e o site já usa HTTPS.
-2. Cada um cria a conta em **Criar conta**, com um idioma principal diferente, por exemplo português e espanhol.
+1. Mande https://junto-omega.vercel.app para a outra pessoa. O microfone e a câmera só funcionam em HTTPS, e o site já usa HTTPS.
+2. Cada um cria a conta em **Criar conta**, com um idioma principal diferente.
 3. Um dos dois vai em **Contatos → Convidar por link → Criar link (vale 7 dias) → Copiar** e manda o link. O outro abre o link logado, e vocês viram amigos.
 4. **Chat:** cada um escreve no próprio idioma e o outro recebe traduzido.
-5. **Chamada:** clique em **Ligar**, permita o microfone e use fones.
+5. **Chamada:** clique em **Ligar**, permita microfone e câmera e use fones.
 
 ## Dia a dia
 
 1. Toda segunda-feira, a nova branch da semana sai da `main`. O nome aparece com `npm run semana`.
 2. Mudanças entram por pull request na branch da semana e são testadas no localhost.
 3. Depois de testar, faça o pull request da branch da semana para a `main`. Isso publica o site.
-4. Mudança no banco vira um arquivo novo em `supabase/migrations`, com o próximo número: `0002.sql`, `0003.sql`…
+4. Mudança no banco vira um arquivo novo em `supabase/migrations`, com o próximo número: `0005.sql`, `0006.sql`…
 
 ## Limites gratuitos e problemas comuns
 
 | Situação | O que fazer |
 |---|---|
-| Supabase parado há 7 dias | O projeto é pausado. Reative no painel do Supabase com *Restore*. |
-| "O limite gratuito do serviço de tradução foi atingido" | Cota do Gemini esgotada. Os limites ficam em https://aistudio.google.com/rate-limit; a cota diária volta à meia-noite do horário do Pacífico. |
+| Supabase parado há 7 dias | O workflow Saúde do site gera atividade a cada 6 h. Se mesmo assim pausar, reative no painel do Supabase. |
+| "O limite gratuito do serviço de tradução foi atingido" | Cota do Gemini esgotada. A cota diária volta à meia-noite do horário do Pacífico. |
 | Privacidade | No nível gratuito, o Google pode usar o conteúdo enviado ao Gemini para melhorar os produtos dele. O aviso em *Ajustes* explica isso. |
-| "Recuperar senha" não chega | O e-mail padrão do Supabase só atende a sua equipe, com limite de 2 por hora. Para liberar, configure SMTP gratuito, como Brevo ou Gmail, em *Authentication → Emails → SMTP Settings*. |
-| Chamada conecta mas fica muda | Configure o TURN da Cloudflare e confira se as duas pessoas permitiram o microfone. |
-| Workflow Publicar vermelho | Abra o log da etapa que falhou. Se faltar segredo, rode `npm run publicar:configurar`. Se disser que o commit não veio da branch da semana, alguém mexeu direto na `main`. |
+| "Recuperar senha" não chega | O e-mail padrão do Supabase só atende a equipe do projeto, com limite de 2 por hora. Para liberar, configure SMTP gratuito, como Brevo ou Gmail, em *Authentication → Emails → SMTP Settings*. |
+| Chamada conecta mas fica muda ou sem vídeo | Falta o TURN da Cloudflare, ou alguém não permitiu microfone e câmera. |
+| Workflow Publicar vermelho | Abra o log da etapa que falhou. Se faltar segredo, rode `npm run publicar:configurar`. |
+| Merge bloqueado na `main` | A regra "main protegida" exige PR da branch da semana com as verificações verdes. |
 | Token da Vercel expirou | Crie outro, cole no `.env.local` e rode `npm run publicar:configurar`. |
-| Testar só a chave do Gemini | `npm run testar:gemini`. |
 | Vercel Hobby | É para uso pessoal e não comercial. |
