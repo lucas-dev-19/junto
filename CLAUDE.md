@@ -57,14 +57,16 @@ Toda a interface e toda a comunicação com o Lucas são em português do Brasil
 
 Na dúvida se algo custa, pergunte antes de fazer.
 
+**Automação: o Lucas pediu em 30/11/2026 que tudo seja automatizado.** Ele não deve precisar criar token nem clicar em painel para usar a versão nova. O Claude cuida sozinho das credenciais de automação e dos ajustes de configuração. Publicar no site continua precisando do ok do Lucas.
+
 | Pode fazer sem perguntar | Precisa da confirmação do Lucas |
 |---|---|
-| Ler código, configurações, logs, segredos cadastrados (só os nomes) e o estado de qualquer serviço | Merge na `main`, ou seja, publicar no site |
-| Criar branches, commits, pushes e pull requests para a branch da semana | Qualquer mudança no Supabase PRINCIPAL fora do workflow Publicar |
-| Fazer merge de branch de trabalho na branch da semana, com verificações verdes | Apagar projeto, banco, dados, branch da semana ou repositório |
-| Rodar testes, build e o app no localhost | Mudar visibilidade do repositório, plano, cobrança ou add-on pago |
-| Mudar configurações do Supabase TESTE (login, chaves de teste) e aplicar migrations nele | Criar, trocar ou revogar chaves e tokens |
-| Gravar segredos e variáveis no GitHub e na Vercel quando a tarefa pedir | Ligar serviço novo, mesmo gratuito |
+| Ler código, configurações, logs, segredos cadastrados (só os nomes) e o estado de qualquer serviço | Qualquer coisa que possa custar dinheiro (veja acima) |
+| Criar branches, commits, pushes e pull requests para a branch da semana | Merge na `main`, ou seja, publicar no site |
+| Fazer merge de branch de trabalho na branch da semana, com verificações verdes | Qualquer mudança no Supabase PRINCIPAL fora do workflow Publicar |
+| Rodar testes, build e o app no localhost | Apagar projeto, banco, dados, branch da semana ou repositório |
+| Mudar configurações do Supabase TESTE e aplicar migrations nele | Mudar a visibilidade do repositório |
+| Criar e trocar credenciais de automação, como ganchos, segredos do GitHub e chaves de serviço, e gravar variáveis na Vercel | |
 
 - Nunca mostre o valor de um token ou chave: nem em resposta, log, commit, teste ou descrição de PR.
 - Se algo parecer errado no estado dos serviços, por exemplo um merge fora do fluxo ou um site fora do ar, avise antes de corrigir.
@@ -81,7 +83,7 @@ Na dúvida se algo custa, pergunte antes de fazer.
 | Cloudflare: TURN | API do Cloudflare Realtime | `CLOUDFLARE_TURN_KEY_ID` e `CLOUDFLARE_TURN_API_TOKEN` no `.env.local` | criados pelo Claude |
 
 - Passo a passo para criar cada token: `PUBLICAR.md`, seção "Dar acesso total ao Claude".
-- O GitHub Actions usa um token da Vercel com escopo só do projeto `junto`, não o de conta inteira.
+- O GitHub Actions não usa token da Vercel. Ele publica pelo gancho `VERCEL_DEPLOY_HOOK`, que só publica a `main` e não expira.
 - `gh`, Vercel CLI, Supabase CLI e `psql` não estão instalados. Use as APIs REST ou `npx`.
 - Os tokens do `.env.local` são do Lucas. Use para a tarefa pedida e nada além.
 
@@ -91,14 +93,14 @@ Na dúvida se algo custa, pergunte antes de fazer.
 |---|---|---|
 | Verificações | todo pull request e push na branch da semana | migrations, typecheck, testes e build |
 | Regras de branch | todo pull request | reprova PR para a `main` que não venha da branch da semana |
-| Publicar | push na branch da semana e na `main` | branch da semana: migra o TESTE. `main`: confere a origem, migra o TESTE, migra o PRINCIPAL e publica o site |
+| Publicar | push na branch da semana e na `main` | branch da semana: migra o TESTE. `main`: confere a origem, migra o TESTE, migra o PRINCIPAL, chama o gancho da Vercel e espera a versão nova entrar no ar |
 | Saúde do site | a cada 6 h | consulta `/api/health` em `SITE_URL` e gera atividade no Supabase |
 
 - Quem publica o site é só o workflow **Publicar**. Não publique pela Vercel nem pelo painel, nem com "Redeploy"; `vercel.json` desliga a publicação automática pelo GitHub.
 - O GitHub Pages fica desligado: ele não roda o app, só exporia os arquivos do repositório.
 - Tudo chega ao PRINCIPAL depois de passar pelo TESTE. Se uma etapa do Publicar falha, as seguintes não rodam.
-- A configuração inicial da publicação é feita por `npm run publicar:configurar`. Ele cria o Supabase PRINCIPAL e grava as variáveis na Vercel e os segredos no GitHub. Detalhes em `PUBLICAR.md`.
-- Segredos do GitHub usados pelo Publicar: `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, `SUPABASE_DB_URL_TESTE`, `SUPABASE_DB_URL_PRINCIPAL`. Variável usada pelo Saúde do site: `SITE_URL`.
+- A configuração da publicação é feita por `npm run publicar:configurar`. Ele confere os dois Supabase, grava as variáveis na Vercel, cria o gancho de publicação e grava os segredos no GitHub. Detalhes em `PUBLICAR.md`.
+- Segredos do GitHub usados pelo Publicar: `SUPABASE_DB_URL_TESTE`, `SUPABASE_DB_URL_PRINCIPAL` e `VERCEL_DEPLOY_HOOK`. Variável usada pelo Publicar e pelo Saúde do site: `SITE_URL`.
 
 ## 6. Banco de dados e migrations
 
