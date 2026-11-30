@@ -7,7 +7,7 @@ Toda a interface e toda a comunicação com o Lucas são em português do Brasil
 ## 0. Antes de qualquer mudança
 
 1. Rode `git status` e `git branch --show-current`. Não comece com alterações pendentes de outra tarefa.
-2. Confira a branch da semana com `npm run semana`. Se ela não existir no GitHub, crie a partir da `main` atualizada.
+2. Confira a branch da semana com `npm run semana`. Se ela não existir no GitHub e a semana anterior já foi consolidada na `main`, crie a nova a partir da `main` atualizada. Se a anterior ainda não foi para a `main`, continue nela e avise o Lucas.
 3. Crie a branch de trabalho a partir da branch da semana.
 4. Ao terminar: `npm run typecheck`, `npm test` e `npm run build` passando, commit, push e pull request para a branch da semana.
 
@@ -24,10 +24,17 @@ Toda a interface e toda a comunicação com o Lucas são em português do Brasil
 ## 2. Branches e pull requests
 
 - A branch da semana se chama `s<N>_<mês>`:
-  - a semana vai de segunda a domingo e pertence ao mês da sua segunda-feira;
-  - `N` é qual segunda-feira do mês começa a semana: a 1ª segunda é `s1`, a 2ª é `s2`, e assim por diante;
+  - a semana vai de quarta a terça e pertence ao mês da sua quarta-feira;
+  - `N` é qual quarta-feira do mês começa a semana: a 1ª quarta é `s1`, a 2ª é `s2`, e assim por diante;
   - o mês vai em minúsculas e sem acento: `marco`, não `março`;
-  - exemplos: semana de 09/11/2026 é `s2_novembro`; semana de 30/11/2026 é `s5_novembro`.
+  - exemplos: semana de 02/12/2026 é `s1_dezembro`; semana de 30/12/2026 é `s5_dezembro`;
+  - até 01/12/2026 a semana começava na segunda; a `s5_novembro` é a última nesse formato.
+- Toda quarta é dia de consolidação da semana que termina:
+  1. conferir os commits, o diff e as verificações da branch da semana;
+  2. abrir o pull request dela para a `main` com um resumo do que muda;
+  3. pedir a aprovação do Lucas, que decide se publica, adia ou recusa;
+  4. depois do merge, criar a branch da nova semana a partir da `main` atualizada.
+  Se o Lucas adiar ou recusar, o trabalho continua na branch anterior.
 - Fluxo obrigatório de toda mudança:
   1. branch de trabalho, criada a partir da branch da semana, com nome curto e sem acento, por exemplo `ajuste-chat`;
   2. pull request da branch de trabalho para a branch da semana;

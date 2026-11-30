@@ -111,10 +111,11 @@ No GitHub, abra o pull request da branch da semana para a `main` e faça o merge
 
 ## Dia a dia
 
-1. Toda segunda-feira, a nova branch da semana sai da `main`. O nome aparece com `npm run semana`.
+1. A semana vai de quarta a terça. O nome da branch aparece com `npm run semana`.
 2. Mudanças entram por pull request na branch da semana e são testadas no localhost.
-3. Depois de testar, faça o pull request da branch da semana para a `main`. Isso publica o site.
-4. Mudança no banco vira um arquivo novo em `supabase/migrations`, com o próximo número: `0005.sql`, `0006.sql`…
+3. Toda quarta é dia de consolidação: o pull request da branch da semana para a `main` é aberto com um resumo e espera a sua aprovação. O merge publica o site.
+4. Depois do merge, a branch da nova semana sai da `main` atualizada. Se você adiar, o trabalho continua na branch anterior.
+5. Mudança no banco vira um arquivo novo em `supabase/migrations`, com o próximo número: `0006.sql`, `0007.sql`…
 
 ## Limites gratuitos e problemas comuns
 
