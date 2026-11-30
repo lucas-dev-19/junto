@@ -1,13 +1,13 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { callSessionSchema } from "@/lib/validation";
-import { limitHit } from "@/lib/rate-limit";
+import { LIMITE_DIARIO, limitHit, UM_DIA } from "@/lib/rate-limit";
 import { classifyGeminiError, createLiveTranslationToken, getGeminiApiKey } from "@/lib/gemini/server";
 import type { TranslationErrorReason } from "@/lib/translation/errors";
 
 /** Status HTTP devolvido ao navegador para cada motivo de falha do Gemini. */
 const STATUS_BY_REASON: Record<TranslationErrorReason, number> = {
-  not_configured: 503, invalid_key: 503, misconfigured: 503, rate_limited: 429, throttled: 429,
+  not_configured: 503, invalid_key: 503, misconfigured: 503, rate_limited: 429, throttled: 429, daily_limit: 429,
   unavailable: 503, network: 502, empty_response: 502, blocked: 502,
 };
 
@@ -22,6 +22,8 @@ export async function POST(req: Request) {
 
   const rl = await limitHit(supabase, { bucket: "call-session", localKey: `call-session:${user.id}`, limit: 30, windowSec: 60 });
   if (!rl.ok) return NextResponse.json({ error: "rate_limited", reason: "throttled" }, { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } });
+  const dia = await limitHit(supabase, { bucket: "call-session-dia", localKey: `call-session-dia:${user.id}`, limit: LIMITE_DIARIO.sessoesDeVoz, windowSec: UM_DIA });
+  if (!dia.ok) return NextResponse.json({ error: "rate_limited", reason: "daily_limit" }, { status: 429, headers: { "Retry-After": String(dia.retryAfterSec) } });
 
   const parsed = callSessionSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "invalid_input" }, { status: 400 });

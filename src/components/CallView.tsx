@@ -18,7 +18,7 @@ const ALONE_TIMEOUT_MS = 8_000;
 
 /** Tudo que é "vivo" de uma conexão com uma pessoa (fora do React). */
 type Runtime = {
-  id: string; sid?: string; lang: string; pc: RTCPeerConnection; videoSender: RTCRtpSender;
+  id: string; sid?: string; lang: string; pc: RTCPeerConnection; videoSender: RTCRtpSender | null;
   raw: HTMLAudioElement; translated: HTMLAudioElement; pendingIce: RTCIceCandidateInit[];
   offered: boolean; audioTrack: MediaStreamTrack | null; session: TranslationSession | null; sessionLang: string | null;
   speaking: boolean; speakTimer?: ReturnType<typeof setInterval>;
@@ -81,6 +81,7 @@ export function CallView({ callId, conversationId, meId, isCaller, initialStatus
 
     const tuneVideo = async (rt: Runtime) => {
       try {
+        if (!rt.videoSender) return;
         const params = rt.videoSender.getParameters();
         if (!params.encodings?.length) return;
         params.encodings[0].maxBitrate = videoBitrateFor(rts.size);
@@ -141,13 +142,12 @@ export function CallView({ callId, conversationId, meId, isCaller, initialStatus
 
       const pc = new RTCPeerConnection({ iceServers });
       localStream.current.getTracks().forEach((t) => pc.addTrack(t, localStream.current!));
-      // Vídeo sempre negociado (desligado por padrão): ligar a câmera depois é só trocar a faixa.
-      const videoSender = pc.addTransceiver("video", { direction: "sendrecv" }).sender;
-      if (videoTrack) void videoSender.replaceTrack(videoTrack).catch(() => {});
+      // O transceptor de vídeo NÃO é criado aqui: quem oferece o cria em maybeOffer; quem atende usa o que a oferta criou
+      // (veja o handler "offer"). Criar um de saída em quem atende não funciona: o navegador abre outro e o seu vídeo nunca sai.
       const raw = new Audio(); raw.autoplay = true;
       const translated = new Audio(); translated.autoplay = true;
       const lang = prof?.primary_language && isLanguage(prof.primary_language) ? prof.primary_language : "pt";
-      const rt: Runtime = { id, lang, pc, videoSender, raw, translated, pendingIce: [], offered: false, audioTrack: null, session: null, sessionLang: null, speaking: false };
+      const rt: Runtime = { id, lang, pc, videoSender: null, raw, translated, pendingIce: [], offered: false, audioTrack: null, session: null, sessionLang: null, speaking: false };
       rts.set(id, rt);
       if (rts.size >= 2) groupMode = true;
       clearTimeout(aloneTimer);
@@ -184,6 +184,11 @@ export function CallView({ callId, conversationId, meId, isCaller, initialStatus
       if (rt.offered || !subscribed || !shouldOffer(meId, rt.id)) return;
       rt.offered = true;
       try {
+        // Vídeo sempre negociado (câmera desligada por padrão): ligar depois é só trocar a faixa, sem renegociar.
+        if (!rt.videoSender) {
+          rt.videoSender = rt.pc.addTransceiver("video", { direction: "sendrecv" }).sender;
+          if (videoTrack) await rt.videoSender.replaceTrack(videoTrack).catch(() => {});
+        }
         const offer = await rt.pc.createOffer(); await rt.pc.setLocalDescription(offer);
         void send("offer", rt.id, { type: offer.type, sdp: offer.sdp });
       } catch { rt.offered = false; }
@@ -195,7 +200,7 @@ export function CallView({ callId, conversationId, meId, isCaller, initialStatus
       if (camSource && flipRef.current) { const f = createFlippedTrack(camSource); flipper = f; videoTrack = f.track; }
       else videoTrack = camSource;
       const track = videoTrack;
-      await Promise.all([...rts.values()].map((rt) => rt.videoSender.replaceTrack(track).catch(() => {})));
+      await Promise.all([...rts.values()].map((rt) => rt.videoSender?.replaceTrack(track).catch(() => {})));
       setLocalVideo(track ? new MediaStream([track]) : null);
       rts.forEach((rt) => { void tuneVideo(rt); });
     };
@@ -268,6 +273,12 @@ export function CallView({ callId, conversationId, meId, isCaller, initialStatus
           if (rt && rt.pc.remoteDescription) { removePeer(payload.from); rt = await ensurePeer(payload.from); } // a pessoa voltou (recarregou a página)
           if (!rt) return;
           await rt.pc.setRemoteDescription(payload.data as RTCSessionDescriptionInit); await flushIce(rt);
+          // Quem atende envia vídeo pelo transceptor que a oferta criou (por padrão ele só receberia).
+          const vt = rt.pc.getTransceivers().find((t) => t.receiver.track.kind === "video");
+          if (vt) {
+            vt.direction = "sendrecv"; rt.videoSender = vt.sender;
+            if (videoTrack) await vt.sender.replaceTrack(videoTrack).catch(() => {});
+          }
           const answer = await rt.pc.createAnswer(); await rt.pc.setLocalDescription(answer);
           void send("answer", rt.id, { type: answer.type, sdp: answer.sdp });
         })

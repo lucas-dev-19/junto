@@ -25,11 +25,11 @@
 
 - **Realtime que escala:** a barra lateral assinava `messages`, `conversation_members` e `friendships` **sem filtro**, o que obriga o servidor a checar cada mensagem do sistema contra todos os conectados. Agora todas as assinaturas são filtradas por algo só seu (seu id ou suas conversas) e as recargas são agrupadas (debounce). Também saiu a assinatura de traduções por idioma (trocada por consulta a cada 2 s só enquanto há tradução pendente).
 - **Rede de segurança:** se o Realtime perder um evento, a lista de conversas se corrige em até 60 s, o chat busca o que chegou ao reconectar, e a chamada recebida é encontrada por consulta a cada 15 s.
-- **Limite de uso durável** (migration `0004`): conta no Postgres, vale para todas as instâncias do servidor (o limitador em memória valia só por instância). Se o banco falhar, cai no limitador local: o limitador nunca derruba o app.
+- **Limite de uso durável** (migration `0004`): conta no Postgres, vale para todas as instâncias do servidor (o limitador em memória valia só por instância). Se o banco falhar, cai no limitador local: o limitador nunca derruba o app. A `0005` aceita só os baldes que o servidor usa e janelas de até 1 dia, para o teto diário por pessoa (1.000 traduções de texto e 100 sessões de voz), que protege a cota gratuita do Gemini dividida entre todos.
 - **Proteção contra abuso no banco:** no máximo 60 mensagens, 10 chamadas, 20 pedidos de amizade e 10 convites por minuto por pessoa. Script, bot ou loop com defeito não derrubam o sistema.
 - **Índices** nas consultas quentes (mensagens por remetente, chamadas por destinatário/estado, amizades, convites).
 - **Degradação suave:** sem Gemini, o chat mostra o original e a chamada segue com o áudio original; sem a chave de serviço, o chat traduz sem gravar; erros de tela caem numa página amigável com botão "Tentar de novo".
-- **Monitoramento:** `GET /api/health` (200 = tudo certo, 503 = banco fora). Só informa verdadeiro/falso, nunca segredos. A ação `Saúde do site` (GitHub Actions) consulta a cada 6 h e acusa falha; basta criar a variável `SITE_URL`.
+- **Monitoramento:** `GET /api/health` (200 = tudo certo, 503 = banco fora). Só informa se o banco responde; não revela quais chaves estão configuradas. A ação `Saúde do site` (GitHub Actions) consulta a cada 6 h e acusa falha; basta criar a variável `SITE_URL`.
 
 ## 4. O que VOCÊ precisa fazer antes de abrir para muita gente
 
@@ -44,7 +44,7 @@
 
 ## 5. Teste de carga (antes de divulgar)
 
-Use k6 (gratuito) contra um deploy de preview ligado ao Supabase de TESTE, nunca ao de produção:
+Use k6 (gratuito) contra o app rodando no seu computador com `npm run publico`, ligado ao Supabase de TESTE, nunca ao de produção. Só a `main` vai para a Vercel.
 1. Crie 100 contas de teste (script com a API de admin) e faça cada uma enviar 1 mensagem a cada 5 a 10 s por 10 min.
 2. Meta: erros < 1%, p95 do envio < 800 ms, nenhum `too_many_connections` nos logs do Realtime.
 3. Teste de chamadas à parte, com poucas pessoas reais, medindo atraso da tradução e taxa de chamadas que conectam.

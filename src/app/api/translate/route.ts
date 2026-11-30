@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { translateRequestSchema } from "@/lib/validation";
-import { limitHit } from "@/lib/rate-limit";
+import { LIMITE_DIARIO, limitHit, UM_DIA } from "@/lib/rate-limit";
 import { getTextProvider, TranslationUnavailableError, type TranslationErrorReason } from "@/lib/translation";
 
 export async function POST(req: Request) {
@@ -10,7 +10,9 @@ export async function POST(req: Request) {
   if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
   const rl = await limitHit(supabase, { bucket: "translate", localKey: `translate:${user.id}`, limit: 60, windowSec: 60 });
-  if (!rl.ok) return NextResponse.json({ error: "rate_limited" }, { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } });
+  if (!rl.ok) return NextResponse.json({ error: "rate_limited", reason: "throttled" }, { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } });
+  const dia = await limitHit(supabase, { bucket: "translate-dia", localKey: `translate-dia:${user.id}`, limit: LIMITE_DIARIO.traducoes, windowSec: UM_DIA });
+  if (!dia.ok) return NextResponse.json({ error: "rate_limited", reason: "daily_limit" }, { status: 429, headers: { "Retry-After": String(dia.retryAfterSec) } });
 
   const parsed = translateRequestSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "invalid_input" }, { status: 400 });
