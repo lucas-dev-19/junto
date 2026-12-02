@@ -26,9 +26,9 @@ function Form() {
     <form onSubmit={submit} className="space-y-4">
       <Field label="E-mail" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
       <Field label="Senha" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
-      {error && <p role="alert" className="text-sm font-semibold text-coral">{error}</p>}
+      {error && <p role="alert" className="text-sm font-semibold text-perigo">{error}</p>}
       <Button type="submit" disabled={busy} className="w-full">{busy ? "Entrando…" : "Entrar"}</Button>
-      <p className="flex justify-between text-sm"><Link className="font-semibold text-roxo" href="/recuperar">Esqueci a senha</Link><Link className="font-semibold text-roxo" href="/cadastro">Criar conta</Link></p>
+      <p className="flex justify-between text-sm"><Link className="font-semibold text-marinho" href="/recuperar">Esqueci a senha</Link><Link className="font-semibold text-marinho" href="/cadastro">Criar conta</Link></p>
     </form>
   );
 }

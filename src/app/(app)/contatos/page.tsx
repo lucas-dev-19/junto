@@ -68,12 +68,12 @@ export default function ContactsPage() {
   return (
     <div className="flex-1 overflow-y-auto p-5">
       <div className="mx-auto max-w-xl space-y-8">
-        <Link href="/" className="text-sm font-bold text-roxo md:hidden">← Conversas</Link>
+        <Link href="/" className="text-sm font-bold text-marinho md:hidden">← Conversas</Link>
         <h1 className="text-2xl font-extrabold">Contatos</h1>
-        {msg && <p role="status" className="rounded-2xl bg-roxo-claro px-4 py-2 text-sm font-semibold">{msg}</p>}
+        {msg && <p role="status" className="rounded-2xl bg-salvia-clara px-4 py-2 text-sm font-semibold">{msg}</p>}
 
         <section>
-          <input aria-label="Buscar pessoas" placeholder="Buscar por nome ou usuário" value={q} onChange={(e) => setQ(e.target.value)} className="w-full rounded-full bg-white px-5 py-3 ring-1 ring-roxo/15 outline-none focus:ring-2 focus:ring-roxo" />
+          <input aria-label="Buscar pessoas" placeholder="Buscar por nome ou usuário" value={q} onChange={(e) => setQ(e.target.value)} className="w-full rounded-full bg-white px-5 py-3 ring-1 ring-marinho/15 outline-none focus:ring-2 focus:ring-marinho" />
           <ul className="mt-2 space-y-1">
             {results.map((p) => { const s = stateWith(p.id); return (
               <li key={p.id} className="flex items-center gap-3 rounded-2xl bg-white p-3">
@@ -97,7 +97,7 @@ export default function ContactsPage() {
         </section>
 
         <section><h2 className="mb-2 font-extrabold">Convidar por link</h2>
-          {invite ? <div className="flex gap-2"><input readOnly value={invite} className="min-w-0 flex-1 rounded-full bg-white px-4 py-2 text-sm ring-1 ring-roxo/15" onFocus={(e) => e.currentTarget.select()} />
+          {invite ? <div className="flex gap-2"><input readOnly value={invite} className="min-w-0 flex-1 rounded-full bg-white px-4 py-2 text-sm ring-1 ring-marinho/15" onFocus={(e) => e.currentTarget.select()} />
             <Button variant="soft" onClick={() => navigator.clipboard.writeText(invite).then(() => setMsg("Link copiado."))}>Copiar</Button></div>
             : <Button variant="soft" onClick={makeInvite}>Criar link (vale 7 dias)</Button>}
         </section>

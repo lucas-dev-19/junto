@@ -147,7 +147,7 @@ export function ChatView({ conversationId, meId, myLanguage, other }: { conversa
 
   return (
     <>
-      <header className="flex items-center gap-3 border-b border-roxo/10 bg-white p-3">
+      <header className="flex items-center gap-3 border-b border-marinho/10 bg-white p-3">
         <Link href="/" className="rounded-full p-2 text-xl md:hidden" aria-label="Voltar">←</Link>
         <Avatar name={other.display_name} color={other.avatar_color} />
         <div className="min-w-0 flex-1">
@@ -158,9 +158,9 @@ export function ChatView({ conversationId, meId, myLanguage, other }: { conversa
         <Button variant="primary" onClick={() => startCall(true)} aria-label="Chamada de vídeo">Vídeo</Button>
         <details className="relative">
           <summary className="cursor-pointer list-none rounded-full px-3 py-2 text-xl" aria-label="Mais opções">⋯</summary>
-          <div className="absolute right-0 z-10 mt-1 w-44 rounded-2xl bg-white p-1 text-sm font-semibold shadow-lg ring-1 ring-roxo/10">
-            <button onClick={report} className="block w-full rounded-xl px-3 py-2 text-left hover:bg-creme">Denunciar</button>
-            <button onClick={block} className="block w-full rounded-xl px-3 py-2 text-left text-coral hover:bg-creme">Bloquear</button>
+          <div className="absolute right-0 z-10 mt-1 w-44 rounded-2xl bg-white p-1 text-sm font-semibold shadow-lg ring-1 ring-marinho/10">
+            <button onClick={report} className="block w-full rounded-xl px-3 py-2 text-left hover:bg-salvia-clara">Denunciar</button>
+            <button onClick={block} className="block w-full rounded-xl px-3 py-2 text-left text-perigo hover:bg-salvia-clara">Bloquear</button>
           </div>
         </details>
       </header>
@@ -175,7 +175,7 @@ export function ChatView({ conversationId, meId, myLanguage, other }: { conversa
           const body = !needs || orig ? m.original_text : t?.status === "ok" && t.translated_text ? t.translated_text : null;
           return (
             <div key={m.id} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
-              <div className={`max-w-[80%] rounded-3xl px-4 py-2.5 ${mine ? "rounded-br-md bg-roxo text-white" : "rounded-bl-md bg-white ring-1 ring-roxo/10"}`}>
+              <div className={`max-w-[80%] rounded-3xl px-4 py-2.5 ${mine ? "rounded-br-md bg-marinho text-white" : "rounded-bl-md bg-salvia-clara ring-1 ring-salvia/30"}`}>
                 {/* A mensagem nunca some: enquanto traduz (ou se a tradução falhar), o original aparece. */}
                 {body !== null ? <p className="whitespace-pre-wrap break-words">{body}</p>
                   : <p className="whitespace-pre-wrap break-words opacity-80">{m.original_text}</p>}
@@ -194,9 +194,9 @@ export function ChatView({ conversationId, meId, myLanguage, other }: { conversa
         <div ref={bottom} />
       </div>
 
-      {err && <p role="alert" className="px-4 pb-1 text-sm font-semibold text-coral">{err}</p>}
-      <form onSubmit={(e) => send(e)} className="flex gap-2 border-t border-roxo/10 bg-white p-3">
-        <input aria-label="Mensagem" value={text} onChange={(e) => setText(e.target.value)} maxLength={4000} placeholder={`Escreva em ${languageName(myLanguage)}`} className="min-w-0 flex-1 rounded-full bg-creme px-5 py-3 outline-none focus:ring-2 focus:ring-roxo/40" />
+      {err && <p role="alert" className="px-4 pb-1 text-sm font-semibold text-perigo">{err}</p>}
+      <form onSubmit={(e) => send(e)} className="flex gap-2 border-t border-marinho/10 bg-white p-3">
+        <input aria-label="Mensagem" value={text} onChange={(e) => setText(e.target.value)} maxLength={4000} placeholder={`Escreva em ${languageName(myLanguage)}`} className="min-w-0 flex-1 rounded-full bg-fundo px-5 py-3 outline-none focus:ring-2 focus:ring-marinho/40" />
         <Button type="submit" disabled={!text.trim()}>Enviar</Button>
       </form>
     </>
