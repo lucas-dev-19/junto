@@ -1,0 +1,173 @@
+# Funcionários do Reino: aplica as alterações de código feitas pelos funcionários (tabela reino_alteracoes
+# do PRINCIPAL), roda typecheck, testes e build numa branch de trabalho e, se tudo passar, integra na branch da semana.
+# Nunca toca na main: a publicação continua sendo a consolidação com o Lucas.
+#
+# Isolamento: o código escrito pelo funcionário roda só no job 2, que não recebe a URL do banco nem
+# credenciais persistidas do git; o token do GitHub só aparece nos passos de push e pull request.
+name: Funcionários
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+    inputs:
+      banco:
+        description: Banco de onde pegar as alterações (teste serve para testar o próprio workflow)
+        type: choice
+        options: [principal, teste]
+        default: principal
+
+permissions:
+  contents: read
+
+concurrency:
+  group: funcionarios
+  cancel-in-progress: false
+
+jobs:
+  pegar:
+    name: 1. Pegar a próxima alteração
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      id: ${{ steps.pegar.outputs.id }}
+      base: ${{ steps.pegar.outputs.base }}
+    steps:
+      - name: Pegar a alteração pendente mais antiga (de forma atômica)
+        id: pegar
+        env:
+          DATABASE_URL: ${{ inputs.banco == 'teste' && secrets.SUPABASE_DB_URL_TESTE || secrets.SUPABASE_DB_URL_PRINCIPAL }}
+        run: |
+          if [ -z "$DATABASE_URL" ]; then echo "Banco não configurado."; exit 0; fi
+          existe=$(psql "$DATABASE_URL" -At -c "select to_regclass('public.reino_alteracoes') is not null")
+          if [ "$existe" != "t" ]; then echo "Tabela ainda não existe."; exit 0; fi
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -At -o "$RUNNER_TEMP/alteracao.json" -c "
+            update public.reino_alteracoes a set status = 'aplicando', atualizado_em = now()
+              from public.reino_funcionarios f
+             where a.id = (select id from public.reino_alteracoes where status = 'pendente' order by criado_em limit 1 for update skip locked)
+               and f.id = a.funcionario_id
+            returning json_build_object('id', a.id, 'base', a.branch_base, 'titulo', a.titulo, 'autor', f.nome, 'arquivos', a.arquivos)::text;"
+          if [ ! -s "$RUNNER_TEMP/alteracao.json" ]; then echo "Nada pendente."; exit 0; fi
+          echo "id=$(jq -r .id "$RUNNER_TEMP/alteracao.json")" >> "$GITHUB_OUTPUT"
+          echo "base=$(jq -r .base "$RUNNER_TEMP/alteracao.json")" >> "$GITHUB_OUTPUT"
+          jq -r '"Alteração de \(.autor): \(.titulo) (\(.arquivos | length) arquivos)"' "$RUNNER_TEMP/alteracao.json"
+      - uses: actions/upload-artifact@v4
+        if: steps.pegar.outputs.id != ''
+        with:
+          name: alteracao
+          path: ${{ runner.temp }}/alteracao.json
+          retention-days: 7
+
+  aplicar:
+    name: 2. Aplicar, testar e integrar
+    needs: pegar
+    if: needs.pegar.outputs.id != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      status: ${{ steps.fim.outputs.status }}
+      pr: ${{ steps.fim.outputs.pr }}
+      branch: ${{ steps.fim.outputs.branch }}
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: https://exemplo.supabase.co
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: chave-publica-de-exemplo
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.pegar.outputs.base }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/download-artifact@v4
+        with:
+          name: alteracao
+          path: ${{ runner.temp }}/entrada
+      - name: Aplicar os arquivos
+        id: aplicar
+        run: |
+          node scripts/aplicar-alteracoes.mjs "$RUNNER_TEMP/entrada/alteracao.json"
+          id=$(jq -r .id "$RUNNER_TEMP/entrada/alteracao.json")
+          echo "branch=reino-${id:0:8}" >> "$GITHUB_OUTPUT"
+      - name: Verificar (typecheck, testes e build)
+        id: verificar
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          { npm ci && bash scripts/migrar.sh --verificar && npm run typecheck && npm test && npm run build; } 2>&1 | tee "$RUNNER_TEMP/verificacao.log"
+      - name: Commit, push e pull request
+        id: fim
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ steps.aplicar.outputs.branch }}
+          BASE: ${{ needs.pegar.outputs.base }}
+          PASSOU: ${{ steps.verificar.outcome }}
+        run: |
+          A="$RUNNER_TEMP/entrada/alteracao.json"
+          autor=$(jq -r .autor "$A"); titulo=$(jq -r .titulo "$A"); id=$(jq -r .id "$A")
+          echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
+          git config user.name "$autor (Reino do Junto)"
+          git config user.email "reino-do-junto@users.noreply.github.com"
+          git checkout -b "$BRANCH"
+          git add -A -- . ':!node_modules' ':!.next'
+          if git diff --cached --quiet; then echo "status=sem_mudancas" >> "$GITHUB_OUTPUT"; exit 0; fi
+          git commit -q -m "$titulo" -m "Feito por $autor no Reino do Junto (alteração $id)."
+          git push -q "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/$BRANCH"
+          if [ "$PASSOU" = "success" ]; then resultado="Typecheck, testes e build passaram."; else resultado="As verificações falharam: veja o log do workflow Funcionários."; fi
+          corpo=$(jq -n --arg t "$titulo" --arg a "$autor" --arg r "$resultado" --arg run "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            '"Alteração feita por **\($a)** no Reino do Junto.\n\n\($r)\n\nExecução: \($run)"')
+          pr=$(curl -fsS -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/pulls" \
+            -d "$(jq -n --arg t "$titulo" --arg h "$BRANCH" --arg b "$BASE" --argjson c "$corpo" '{title: $t, head: $h, base: $b, body: $c}')")
+          url=$(echo "$pr" | jq -r .html_url); numero=$(echo "$pr" | jq -r .number)
+          echo "pr=$url" >> "$GITHUB_OUTPUT"
+          if [ "$PASSOU" != "success" ]; then echo "status=falhou" >> "$GITHUB_OUTPUT"; exit 0; fi
+          curl -fsS -X PUT -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/pulls/$numero/merge" -d '{"merge_method":"merge"}' > /dev/null
+          echo "status=integrada" >> "$GITHUB_OUTPUT"
+          echo "### $autor integrou: $titulo ($url)" >> "$GITHUB_STEP_SUMMARY"
+
+  reportar:
+    name: 3. Contar ao Reino
+    needs: [pegar, aplicar]
+    if: always() && needs.pegar.outputs.id != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Gravar o resultado no Reino
+        env:
+          DATABASE_URL: ${{ inputs.banco == 'teste' && secrets.SUPABASE_DB_URL_TESTE || secrets.SUPABASE_DB_URL_PRINCIPAL }}
+          ID: ${{ needs.pegar.outputs.id }}
+          STATUS: ${{ needs.aplicar.outputs.status }}
+          PR: ${{ needs.aplicar.outputs.pr }}
+          BRANCH: ${{ needs.aplicar.outputs.branch }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          case "$STATUS" in
+            integrada) final=integrada; texto="Typecheck, testes e build passaram e a alteração foi integrada na branch da semana." ;;
+            sem_mudancas) final=falhou; texto="As alterações não mudaram nenhum arquivo." ;;
+            falhou) final=falhou; texto="As verificações falharam; o pull request ficou aberto para análise." ;;
+            *) final=falhou; texto="A execução no GitHub falhou antes de terminar." ;;
+          esac
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -v id="$ID" -v final="$final" -v pr="$PR" -v branch="$BRANCH" -v texto="$texto" -v run="$RUN" <<'SQL'
+          update public.reino_alteracoes
+             set status = :'final', pr_url = nullif(:'pr', ''), branch = nullif(:'branch', ''),
+                 resultado = left(:'texto' || ' ' || :'run', 4000), atualizado_em = now()
+           where id = :'id';
+          update public.reino_funcionarios
+             set estado = case when :'final' = 'integrada' then 'ocioso' else 'erro' end, atualizado_em = now()
+           where id = (select funcionario_id from public.reino_alteracoes where id = :'id');
+          insert into public.reino_ocorrencias (tipo, funcionario_id, resultado, mensagem, arquivos)
+          select case when :'final' = 'integrada' then 'alteracao_integrada' else 'alteracao_falhou' end,
+                 a.funcionario_id,
+                 case when :'final' = 'integrada' then 'sucesso' else 'falha' end,
+                 left(f.nome || ': "' || a.titulo || '". ' || :'texto' || coalesce(' ' || nullif(:'pr', ''), ''), 2000),
+                 coalesce((select array_agg(e->>'caminho') from jsonb_array_elements(a.arquivos) e), '{}')
+            from public.reino_alteracoes a join public.reino_funcionarios f on f.id = a.funcionario_id
+           where a.id = :'id';
+          SQL

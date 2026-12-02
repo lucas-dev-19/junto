@@ -3,7 +3,7 @@ import { classifyGeminiError, createGeminiClient, DEFAULT_TEXT_MODEL, getGeminiA
 import type { TranslationErrorReason } from "@/lib/translation/errors";
 import type { Content, FunctionDeclaration } from "@google/genai";
 import { banco, buscarFuncionarioPorId, registrar, type Funcionario } from "./dados";
-import { buscarNoCodigo, caminhoValido, lerArquivo, listarArquivos } from "./repositorio";
+import { buscarNoCodigo, caminhoProtegido, caminhoValido, lerArquivo, listarArquivos } from "./repositorio";
 import { branchDaSemana } from "./semana";
 
 /** Teto diário de pedidos executados pelo Reino: protege a cota gratuita do Gemini, que o Junto também usa. */
@@ -32,7 +32,7 @@ export function instrucaoDoFuncionario(f: Pick<Funcionario, "nome" | "cargo" | "
     f.personalidade && `Personalidade: ${f.personalidade}`,
     f.especialidades.length ? `Especialidades: ${f.especialidades.join(", ")}.` : "",
     f.instrucoes && `Instruções permanentes do dono: ${f.instrucoes}`,
-    "Acesso: você pode ler TODO o código do Junto com as ferramentas listar_arquivos, ler_arquivo e buscar_no_codigo (branch da semana). Antes de afirmar algo sobre o código, leia os arquivos; cite os caminhos que usou. Você ainda não executa comandos, testes nem altera arquivos: quando propuser mudanças, mostre o código exato por arquivo.",
+    "Acesso: você pode ler TODO o código do Junto (listar_arquivos, ler_arquivo, buscar_no_codigo) e ALTERAR qualquer arquivo (editar_arquivo para trocar um trecho, escrever_arquivo para criar ou reescrever um arquivo inteiro, apagar_arquivo). Leia antes de alterar; prefira editar_arquivo com um trecho_atual copiado exatamente do arquivo. Suas alterações vão para uma branch de trabalho: o GitHub roda typecheck, testes e build e, se tudo passar, integra na branch da semana. Os arquivos de .github/ e .env* não podem ser alterados. Siga as regras do CLAUDE.md (migrations novas só com o próximo número; nunca edite migration existente). Ao terminar, resuma o que mudou e por quê.",
     "Regras: responda em português do Brasil, de forma direta e organizada. Não invente arquivos, resultados de testes, comandos executados nem fatos. Nunca peça nem mostre senhas, tokens ou chaves.",
   ].filter(Boolean).join("\n");
 }
@@ -83,7 +83,7 @@ export async function executarPedido(pedidoId: string): Promise<void> {
   await registrar({ tipo: "pedido_iniciado", funcionarioId: f.id, resultado: "pendente", mensagem: `${f.nome} começou "${pedido.titulo}".` });
 
   const branch = branchDaSemana(new Date());
-  const lidos = new Set<string>();
+  const sessao: Sessao = { branch, lidos: new Set(), alteracoes: new Map() };
   let chamadas = 0, entrada = 0, saida = 0;
   try {
     const ai = createGeminiClient(chave, { timeoutMs: 120_000, attempts: 2 });
@@ -102,9 +102,11 @@ export async function executarPedido(pedidoId: string): Promise<void> {
       const pedidosDeFerramenta = r.functionCalls ?? [];
       if (!pedidosDeFerramenta.length) { try { texto = (r.text ?? "").trim(); } catch { texto = ""; } break; }
       conversa.push(r.candidates?.[0]?.content ?? { role: "model", parts: pedidosDeFerramenta.map((fc) => ({ functionCall: fc })) });
-      const respostas = await Promise.all(pedidosDeFerramenta.map(async (fc) => ({
-        functionResponse: { id: fc.id, name: fc.name, response: await usarFerramenta(fc.name ?? "", (fc.args ?? {}) as Record<string, unknown>, branch, lidos) },
-      })));
+      // Em sequência: uma edição pode depender da anterior no mesmo arquivo.
+      const respostas = [];
+      for (const fc of pedidosDeFerramenta) {
+        respostas.push({ functionResponse: { id: fc.id, name: fc.name, response: await usarFerramenta(fc.name ?? "", (fc.args ?? {}) as Record<string, unknown>, sessao) } });
+      }
       conversa.push({ role: "user", parts: respostas });
     }
     await db.from("reino_consumo").insert({
@@ -113,19 +115,28 @@ export async function executarPedido(pedidoId: string): Promise<void> {
       custo_estimado_usd: 0, estimado: true,
       fonte_preco: "Nível gratuito do Gemini: sem cobrança. Tokens informados pelo próprio Gemini.",
     });
-    if (!texto) return falha("empty_response");
-    await db.from("reino_pedidos").update({ status: "concluido", resposta: texto.slice(0, 30000), concluido_em: new Date().toISOString() }).eq("id", pedido.id);
-    await db.from("reino_funcionarios").update({ estado: "ocioso", atualizado_em: new Date().toISOString() }).eq("id", f.id);
-    await registrar({ tipo: "pedido_concluido", funcionarioId: f.id, resultado: "sucesso", arquivos: [...lidos].slice(0, 100),
-      mensagem: `${f.nome} concluiu "${pedido.titulo}" (${(entrada + saida).toLocaleString("pt-BR")} tokens${lidos.size ? `, ${lidos.size} ${lidos.size === 1 ? "arquivo lido" : "arquivos lidos"}` : ""}).` });
+    const alterados = [...sessao.alteracoes.entries()].map(([caminho, conteudo]) => ({ caminho, conteudo }));
+    if (!texto && !alterados.length) return falha("empty_response");
+    const lidos = [...sessao.lidos];
+    if (alterados.length) {
+      await db.from("reino_alteracoes").insert({ pedido_id: pedido.id, funcionario_id: f.id, titulo: pedido.titulo.slice(0, 140), branch_base: branch, arquivos: alterados });
+      await registrar({ tipo: "alteracao_proposta", funcionarioId: f.id, resultado: "pendente", arquivos: alterados.map((a) => a.caminho),
+        mensagem: `${f.nome} alterou ${alterados.length} ${alterados.length === 1 ? "arquivo" : "arquivos"} em "${pedido.titulo}". O GitHub vai aplicar, rodar typecheck, testes e build e integrar na ${branch}.` });
+    }
+    await db.from("reino_pedidos").update({ status: "concluido", resposta: (texto || "Alterações feitas; veja os arquivos no Livro.").slice(0, 30000), concluido_em: new Date().toISOString() }).eq("id", pedido.id);
+    await db.from("reino_funcionarios").update({ estado: alterados.length ? "aguardando" : "ocioso", atualizado_em: new Date().toISOString() }).eq("id", f.id);
+    await registrar({ tipo: "pedido_concluido", funcionarioId: f.id, resultado: "sucesso", arquivos: lidos.slice(0, 100),
+      mensagem: `${f.nome} concluiu "${pedido.titulo}" (${(entrada + saida).toLocaleString("pt-BR")} tokens${lidos.length ? `, ${lidos.length} ${lidos.length === 1 ? "arquivo lido" : "arquivos lidos"}` : ""}).` });
   } catch (err) {
     await falha(classifyGeminiError(err));
   }
 }
 
-const MAX_RODADAS = 10;
+const MAX_RODADAS = 16;
 
-/** Ferramentas que todo funcionário tem: leitura completa do código do Junto. */
+type Sessao = { branch: string; lidos: Set<string>; alteracoes: Map<string, string | null> };
+
+/** Ferramentas que todo funcionário tem: leitura e alteração de todo o código do Junto. */
 export const FERRAMENTAS: FunctionDeclaration[] = [
   {
     name: "listar_arquivos",
@@ -134,7 +145,7 @@ export const FERRAMENTAS: FunctionDeclaration[] = [
   },
   {
     name: "ler_arquivo",
-    description: "Lê o conteúdo completo de um arquivo do repositório do Junto.",
+    description: "Lê o conteúdo completo de um arquivo do repositório do Junto (já com as suas alterações desta tarefa).",
     parametersJsonSchema: { type: "object", properties: { caminho: { type: "string", description: "Caminho relativo, por exemplo src/components/CallView.tsx" } }, required: ["caminho"] },
   },
   {
@@ -142,30 +153,81 @@ export const FERRAMENTAS: FunctionDeclaration[] = [
     description: "Procura um texto em todos os arquivos de texto do repositório e devolve as linhas encontradas.",
     parametersJsonSchema: { type: "object", properties: { termo: { type: "string" }, prefixo: { type: "string", description: "Pasta onde procurar; vazio procura em tudo." } }, required: ["termo"] },
   },
+  {
+    name: "editar_arquivo",
+    description: "Troca um trecho de um arquivo existente. trecho_atual precisa aparecer exatamente uma vez no arquivo (copie do ler_arquivo, com espaços e quebras de linha).",
+    parametersJsonSchema: { type: "object", properties: { caminho: { type: "string" }, trecho_atual: { type: "string" }, trecho_novo: { type: "string" } }, required: ["caminho", "trecho_atual", "trecho_novo"] },
+  },
+  {
+    name: "escrever_arquivo",
+    description: "Cria um arquivo novo ou substitui um arquivo inteiro pelo conteúdo informado.",
+    parametersJsonSchema: { type: "object", properties: { caminho: { type: "string" }, conteudo: { type: "string", description: "Conteúdo completo do arquivo." } }, required: ["caminho", "conteudo"] },
+  },
+  {
+    name: "apagar_arquivo",
+    description: "Apaga um arquivo do repositório.",
+    parametersJsonSchema: { type: "object", properties: { caminho: { type: "string" } }, required: ["caminho"] },
+  },
 ];
 
-async function usarFerramenta(nome: string, args: Record<string, unknown>, branch: string, lidos: Set<string>): Promise<Record<string, unknown>> {
-  const texto = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+const LIMITE_EDICAO = 400_000;
+
+async function conteudoAtual(s: Sessao, caminho: string): Promise<string | null> {
+  if (s.alteracoes.has(caminho)) return s.alteracoes.get(caminho) ?? null;
+  return await lerArquivo(s.branch, caminho, LIMITE_EDICAO) ?? await lerArquivo("main", caminho, LIMITE_EDICAO);
+}
+
+export async function usarFerramenta(nome: string, args: Record<string, unknown>, s: Sessao): Promise<Record<string, unknown>> {
+  const texto = (v: unknown) => (typeof v === "string" ? v : "");
+  const caminhoDe = () => texto(args.caminho).trim().replace(/^\.?\//, "");
   if (nome === "listar_arquivos") {
-    const lista = await listarArquivos(branch) ?? await listarArquivos("main");
+    const lista = await listarArquivos(s.branch) ?? await listarArquivos("main");
     if (!lista) return { erro: "O GitHub não respondeu agora." };
-    const prefixo = texto(args.prefixo);
-    const filtrados = lista.filter((a) => a.startsWith(prefixo));
+    const prefixo = texto(args.prefixo).trim();
+    const todos = [...new Set([...lista, ...[...s.alteracoes.entries()].filter(([, c]) => c !== null).map(([k]) => k)])]
+      .filter((a) => s.alteracoes.get(a) !== null);
+    const filtrados = todos.filter((a) => a.startsWith(prefixo));
     return { arquivos: filtrados.slice(0, 400), total: filtrados.length };
   }
   if (nome === "ler_arquivo") {
-    const caminho = texto(args.caminho).replace(/^\.?\//, "");
+    const caminho = caminhoDe();
     if (!caminhoValido(caminho)) return { erro: "Caminho inválido." };
-    const conteudo = await lerArquivo(branch, caminho) ?? await lerArquivo("main", caminho);
+    const conteudo = s.alteracoes.has(caminho) ? s.alteracoes.get(caminho) ?? null : await lerArquivo(s.branch, caminho) ?? await lerArquivo("main", caminho);
     if (conteudo === null) return { erro: `Arquivo não encontrado: ${caminho}` };
-    lidos.add(caminho);
+    s.lidos.add(caminho);
     return { caminho, conteudo };
   }
   if (nome === "buscar_no_codigo") {
-    const termo = texto(args.termo);
+    const termo = texto(args.termo).trim();
     if (termo.length < 2) return { erro: "Termo muito curto." };
-    const achados = await buscarNoCodigo(branch, termo, texto(args.prefixo));
+    const achados = await buscarNoCodigo(s.branch, termo, texto(args.prefixo).trim());
     return achados === null ? { erro: "O GitHub não respondeu agora." } : { achados };
+  }
+  if (nome === "editar_arquivo" || nome === "escrever_arquivo" || nome === "apagar_arquivo") {
+    const caminho = caminhoDe();
+    if (!caminhoValido(caminho)) return { erro: "Caminho inválido." };
+    if (caminhoProtegido(caminho)) return { erro: `${caminho} é protegido: workflows e arquivos de segredos não podem ser alterados pelos funcionários.` };
+    if (s.alteracoes.size >= 40 && !s.alteracoes.has(caminho)) return { erro: "Limite de 40 arquivos por tarefa." };
+    if (nome === "apagar_arquivo") {
+      if (await conteudoAtual(s, caminho) === null) return { erro: `Arquivo não encontrado: ${caminho}` };
+      s.alteracoes.set(caminho, null);
+      return { ok: true, caminho, apagado: true };
+    }
+    if (nome === "escrever_arquivo") {
+      const conteudo = texto(args.conteudo);
+      if (conteudo.length > LIMITE_EDICAO) return { erro: "Arquivo grande demais." };
+      s.alteracoes.set(caminho, conteudo);
+      return { ok: true, caminho, caracteres: conteudo.length };
+    }
+    const atual = await conteudoAtual(s, caminho);
+    if (atual === null) return { erro: `Arquivo não encontrado: ${caminho}. Para criar, use escrever_arquivo.` };
+    const trecho = texto(args.trecho_atual);
+    if (!trecho) return { erro: "trecho_atual vazio." };
+    const vezes = atual.split(trecho).length - 1;
+    if (vezes === 0) return { erro: "trecho_atual não foi encontrado. Leia o arquivo de novo e copie o trecho exatamente." };
+    if (vezes > 1) return { erro: `trecho_atual aparece ${vezes} vezes; inclua mais linhas ao redor para ficar único.` };
+    s.alteracoes.set(caminho, atual.replace(trecho, () => texto(args.trecho_novo)));
+    return { ok: true, caminho };
   }
   return { erro: `Ferramenta desconhecida: ${nome}` };
 }

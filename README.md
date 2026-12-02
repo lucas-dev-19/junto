@@ -101,5 +101,6 @@ Leia `ESCALABILIDADE.md` (limites dos serviços, contas de capacidade, checklist
 Em `/reino` fica o painel do dono: uma fortaleza em pixel art onde os funcionários de IA (Morpheus, Hefesto, Sibila, Tomé e Talos) aparecem com o estado real, mais as páginas de pedidos, funcionários, Livro das Ocorrências, Tesouraria, GitHub, Vercel e configurações.
 
 - Acesso: só os ids de usuário em `REINO_DONOS`.
-- Delegar: em *Pedidos*, escolha o funcionário e descreva o trabalho. Quem usa o Gemini responde na hora, com a personalidade e as instruções dele; consumo e ocorrências ficam registrados.
+- Delegar: em *Pedidos*, escolha o funcionário e descreva o trabalho. Ele lê o código, pode alterar arquivos e responde com a personalidade e as instruções dele; consumo, arquivos lidos e ocorrências ficam registrados.
+- Alterações: o workflow *Funcionários* (a cada 5 min) aplica numa branch de trabalho, roda typecheck, testes e build e, se passar, integra na branch da semana.
 - Prévia da cena com dados de exemplo, só fora da produção: `/dev/cena` (aceita `?estado=audiencia` e `?foco=trono`).

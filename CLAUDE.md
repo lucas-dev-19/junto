@@ -94,6 +94,7 @@ Na dúvida se algo custa, pergunte antes de fazer.
 | Verificações | todo pull request e push na branch da semana | migrations, typecheck, testes e build |
 | Regras de branch | todo pull request | reprova PR para a `main` que não venha da branch da semana |
 | Publicar | push na branch da semana e na `main` | branch da semana: migra o TESTE. `main`: confere a origem, migra o TESTE, migra o PRINCIPAL, chama o gancho da Vercel e espera a versão nova entrar no ar |
+| Funcionários | a cada 5 min e manual | pega as alterações de código feitas pelos funcionários do Reino, roda typecheck, testes e build numa branch de trabalho e, se passar, abre o PR e integra na branch da semana. Nunca toca na `main` |
 | Saúde do site | a cada 6 h | consulta `/api/health` em `SITE_URL` e gera atividade no Supabase |
 
 - Quem publica o site é só o workflow **Publicar**. Não publique pela Vercel nem pelo painel, nem com "Redeploy"; `vercel.json` desliga a publicação automática pelo GitHub.
@@ -160,7 +161,8 @@ Na dúvida se algo custa, pergunte antes de fazer.
 - As tabelas `reino_*` ficam fechadas para o navegador: RLS ligado e sem policies. Só o servidor, depois de conferir o dono, lê e grava com a chave de serviço.
 - O Livro das Ocorrências (`reino_ocorrencias`) não aceita alteração nem exclusão. Registre só eventos reais e nunca segredos.
 - A cena mostra só estados que vêm do banco. Dados de exemplo só existem na prévia `/dev/cena`, que não existe em produção.
-- Pedidos delegados rodam no Gemini gratuito, com teto diário (`LIMITE_DIARIO_PEDIDOS`) para não esgotar a cota da tradução. O motor Claude Code ainda não está ligado: esses pedidos ficam como "aguardando motor".
+- Os funcionários leem e alteram todo o código (ferramentas em `src/lib/reino/motor.ts`), menos `.github/` e arquivos `.env*`. As alterações ficam em `reino_alteracoes` e o workflow Funcionários aplica, testa e integra na branch da semana. O site só muda na consolidação.
+- Pedidos delegados rodam no Gemini gratuito, com teto diário (`LIMITE_DIARIO_PEDIDOS`) para não esgotar a cota da tradução.
 
 ## Comandos
 
