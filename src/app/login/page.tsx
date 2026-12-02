@@ -13,6 +13,7 @@ function Form() {
   const [email, setEmail] = useState(""); const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(params.get("erro") === "link" ? "Link inválido ou expirado. Peça um novo." : null);
   const [busy, setBusy] = useState(false);
+  const excluida = params.get("conta") === "excluida";
 
   async function submit(e: React.FormEvent) {
     e.preventDefault(); setBusy(true); setError(null);
@@ -24,11 +25,13 @@ function Form() {
   }
   return (
     <form onSubmit={submit} className="space-y-4">
+      {excluida && <p role="status" className="rounded-2xl bg-salvia-clara px-4 py-2 text-sm font-semibold">Sua conta e seus dados foram excluídos.</p>}
       <Field label="E-mail" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
       <Field label="Senha" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
       {error && <p role="alert" className="text-sm font-semibold text-perigo">{error}</p>}
       <Button type="submit" disabled={busy} className="w-full">{busy ? "Entrando…" : "Entrar"}</Button>
       <p className="flex justify-between text-sm"><Link className="font-semibold text-realce" href="/recuperar">Esqueci a senha</Link><Link className="font-semibold text-realce" href="/cadastro">Criar conta</Link></p>
+      <p className="text-center text-xs"><Link className="text-tinta-suave underline" href="/privacidade">Política de Privacidade</Link></p>
     </form>
   );
 }

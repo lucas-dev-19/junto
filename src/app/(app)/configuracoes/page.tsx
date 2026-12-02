@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui";
+import { SeusDados } from "@/components/SeusDados";
 import { OPCOES_TEMA, aplicarTema, escolhaSalva, type EscolhaTema } from "@/lib/tema";
 
 export default function SettingsPage() {
@@ -34,11 +35,10 @@ export default function SettingsPage() {
               className={`rounded-2xl px-3 py-2.5 text-sm font-bold transition ${tema === o.valor ? "bg-marinho text-white shadow-sm" : "bg-fundo hover:bg-salvia-clara"}`}>{o.nome}</button>
           ))}
         </div></section>
-      <section className="rounded-3xl bg-cartao p-5 ring-1 ring-marinho/10"><h2 className="font-extrabold">Privacidade e áudio</h2>
-        <p className="mt-2 text-sm text-tinta-suave">Em chamadas com tradução, o áudio do seu interlocutor é enviado ao provedor de tradução (Google Gemini) para ser traduzido em tempo real. O Junto não grava as chamadas. As mensagens de texto são guardadas no Junto e enviadas ao provedor para tradução. No plano gratuito do Gemini, o Google pode usar esse conteúdo para melhorar os próprios produtos. As conversas não têm criptografia de ponta a ponta.</p></section>
       <section><h2 className="mb-2 font-extrabold">Bloqueados</h2>
         {blocked.length === 0 ? <p className="text-tinta-suave">Ninguém bloqueado.</p> : <ul className="space-y-1">{blocked.map((b) => <li key={b.blocked_id} className="flex items-center justify-between rounded-2xl bg-cartao p-3"><span>{b.name}</span><Button variant="soft" onClick={() => unblock(b.blocked_id)}>Desbloquear</Button></li>)}</ul>}</section>
-      <Button variant="danger" onClick={logout}>Sair da conta</Button>
+      <SeusDados />
+      <Button variant="soft" onClick={logout}>Sair da conta</Button>
     </div></div>
   );
 }
