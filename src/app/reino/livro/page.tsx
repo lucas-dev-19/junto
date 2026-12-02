@@ -38,7 +38,7 @@ export default async function Livro({ searchParams }: { searchParams: Promise<{ 
                   <td className="py-2 pr-3">{o.resultado ? <Selo valor={o.resultado} rotulo={NOME_RESULTADO[o.resultado]} /> : "—"}</td>
                   <td className="whitespace-nowrap py-2 pr-3">{o.funcionario?.nome ?? "—"}</td>
                   <td className="whitespace-nowrap py-2 pr-3 text-[var(--r-texto-suave)]">{o.tipo.replace(/_/g, " ")}</td>
-                  <td className="py-2">{o.mensagem}</td>
+                  <td className="py-2">{o.mensagem}{o.arquivos.length > 0 && <details className="mt-1 text-xs text-[var(--r-texto-suave)]"><summary className="cursor-pointer">{o.arquivos.length} {o.arquivos.length === 1 ? "arquivo" : "arquivos"}</summary><ul className="mt-1 font-mono">{o.arquivos.map((a) => <li key={a}>{a}</li>)}</ul></details>}</td>
                 </tr>
               ))}
             </tbody>

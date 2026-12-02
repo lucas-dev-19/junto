@@ -206,6 +206,7 @@ export type NovaOcorrencia = {
   mensagem: string;
   resultado?: Ocorrencia["resultado"];
   funcionarioId?: string | null;
+  arquivos?: string[];
   dados?: Record<string, unknown>;
 };
 
@@ -216,6 +217,7 @@ export async function registrar(o: NovaOcorrencia): Promise<void> {
     mensagem: o.mensagem.slice(0, 2000),
     resultado: o.resultado ?? "info",
     funcionario_id: o.funcionarioId ?? null,
+    arquivos: o.arquivos ?? [],
     dados: o.dados ?? {},
   });
   if (error) throw new Error(`Reino: falha ao gravar no Livro (${error.message})`);
