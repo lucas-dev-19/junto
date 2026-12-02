@@ -43,3 +43,14 @@ export const MOTORES_LIGADOS = new Set(["gemini"]);
 export const NOME_MODO: Record<string, string> = {
   economico: "Econômico", equilibrado: "Equilibrado", especializado: "Especializado", offline: "Offline",
 };
+
+/** Separa o texto em blocos comuns e blocos de código cercados por três crases. */
+export function separarBlocos(texto: string): { codigo: boolean; linhas: string[] }[] {
+  const blocos: { codigo: boolean; linhas: string[] }[] = [{ codigo: false, linhas: [] }];
+  let emCodigo = false;
+  for (const l of texto.split("\n")) {
+    if (l.trimStart().startsWith("```")) { emCodigo = !emCodigo; blocos.push({ codigo: emCodigo, linhas: [] }); continue; }
+    blocos[blocos.length - 1].linhas.push(l);
+  }
+  return blocos.filter((b) => b.linhas.length > 0);
+}

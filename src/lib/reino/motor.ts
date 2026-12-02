@@ -1,7 +1,10 @@
 // Somente servidor. Executa um pedido delegado a um funcionário usando o motor dele.
 import { classifyGeminiError, createGeminiClient, DEFAULT_TEXT_MODEL, getGeminiApiKey } from "@/lib/gemini/server";
 import type { TranslationErrorReason } from "@/lib/translation/errors";
+import type { Content, FunctionDeclaration } from "@google/genai";
 import { banco, buscarFuncionarioPorId, registrar, type Funcionario } from "./dados";
+import { buscarNoCodigo, caminhoValido, lerArquivo, listarArquivos } from "./repositorio";
+import { branchDaSemana } from "./semana";
 
 /** Teto diário de pedidos executados pelo Reino: protege a cota gratuita do Gemini, que o Junto também usa. */
 export const LIMITE_DIARIO_PEDIDOS = 60;
@@ -29,7 +32,8 @@ export function instrucaoDoFuncionario(f: Pick<Funcionario, "nome" | "cargo" | "
     f.personalidade && `Personalidade: ${f.personalidade}`,
     f.especialidades.length ? `Especialidades: ${f.especialidades.join(", ")}.` : "",
     f.instrucoes && `Instruções permanentes do dono: ${f.instrucoes}`,
-    "Regras: responda em português do Brasil, de forma direta e organizada. Nesta tarefa você não tem acesso ao código, ao repositório nem à internet: não invente arquivos, resultados de testes, comandos executados nem fatos. Quando algo precisar ser verificado no código, diga exatamente o que verificar. Nunca peça nem mostre senhas, tokens ou chaves.",
+    "Acesso: você pode ler TODO o código do Junto com as ferramentas listar_arquivos, ler_arquivo e buscar_no_codigo (branch da semana). Antes de afirmar algo sobre o código, leia os arquivos; cite os caminhos que usou. Você ainda não executa comandos, testes nem altera arquivos: quando propuser mudanças, mostre o código exato por arquivo.",
+    "Regras: responda em português do Brasil, de forma direta e organizada. Não invente arquivos, resultados de testes, comandos executados nem fatos. Nunca peça nem mostre senhas, tokens ou chaves.",
   ].filter(Boolean).join("\n");
 }
 
@@ -78,29 +82,90 @@ export async function executarPedido(pedidoId: string): Promise<void> {
   await db.from("reino_funcionarios").update({ estado: "trabalhando", atualizado_em: inicio }).eq("id", f.id);
   await registrar({ tipo: "pedido_iniciado", funcionarioId: f.id, resultado: "pendente", mensagem: `${f.nome} começou "${pedido.titulo}".` });
 
+  const branch = branchDaSemana(new Date());
+  const lidos = new Set<string>();
+  let chamadas = 0, entrada = 0, saida = 0;
   try {
     const ai = createGeminiClient(chave, { timeoutMs: 120_000, attempts: 2 });
-    const r = await ai.models.generateContent({
-      model: modelo,
-      contents: [{ role: "user", parts: [{ text: `${pedido.titulo}\n\n${pedido.descricao}` }] }],
-      config: { systemInstruction: instrucaoDoFuncionario(f) },
-    });
+    const conversa: Content[] = [{ role: "user", parts: [{ text: `${pedido.titulo}\n\n${pedido.descricao}` }] }];
     let texto = "";
-    try { texto = (r.text ?? "").trim(); } catch { texto = ""; }
-    const uso = r.usageMetadata;
+    for (let rodada = 0; rodada < MAX_RODADAS; rodada++) {
+      const ultima = rodada === MAX_RODADAS - 1;
+      const r = await ai.models.generateContent({
+        model: modelo,
+        contents: conversa,
+        config: { systemInstruction: instrucaoDoFuncionario(f), ...(ultima ? {} : { tools: [{ functionDeclarations: FERRAMENTAS }] }) },
+      });
+      chamadas++;
+      entrada += r.usageMetadata?.promptTokenCount ?? 0;
+      saida += (r.usageMetadata?.candidatesTokenCount ?? 0) + (r.usageMetadata?.thoughtsTokenCount ?? 0);
+      const pedidosDeFerramenta = r.functionCalls ?? [];
+      if (!pedidosDeFerramenta.length) { try { texto = (r.text ?? "").trim(); } catch { texto = ""; } break; }
+      conversa.push(r.candidates?.[0]?.content ?? { role: "model", parts: pedidosDeFerramenta.map((fc) => ({ functionCall: fc })) });
+      const respostas = await Promise.all(pedidosDeFerramenta.map(async (fc) => ({
+        functionResponse: { id: fc.id, name: fc.name, response: await usarFerramenta(fc.name ?? "", (fc.args ?? {}) as Record<string, unknown>, branch, lidos) },
+      })));
+      conversa.push({ role: "user", parts: respostas });
+    }
     await db.from("reino_consumo").insert({
-      funcionario_id: f.id, provedor: "gemini", modelo, chamadas: 1,
-      tokens_entrada: uso?.promptTokenCount ?? 0,
-      tokens_saida: (uso?.candidatesTokenCount ?? 0) + (uso?.thoughtsTokenCount ?? 0),
+      funcionario_id: f.id, provedor: "gemini", modelo, chamadas,
+      tokens_entrada: entrada, tokens_saida: saida,
       custo_estimado_usd: 0, estimado: true,
       fonte_preco: "Nível gratuito do Gemini: sem cobrança. Tokens informados pelo próprio Gemini.",
     });
     if (!texto) return falha("empty_response");
     await db.from("reino_pedidos").update({ status: "concluido", resposta: texto.slice(0, 30000), concluido_em: new Date().toISOString() }).eq("id", pedido.id);
     await db.from("reino_funcionarios").update({ estado: "ocioso", atualizado_em: new Date().toISOString() }).eq("id", f.id);
-    await registrar({ tipo: "pedido_concluido", funcionarioId: f.id, resultado: "sucesso",
-      mensagem: `${f.nome} concluiu "${pedido.titulo}" (${(uso?.totalTokenCount ?? 0).toLocaleString("pt-BR")} tokens).` });
+    await registrar({ tipo: "pedido_concluido", funcionarioId: f.id, resultado: "sucesso", arquivos: [...lidos].slice(0, 100),
+      mensagem: `${f.nome} concluiu "${pedido.titulo}" (${(entrada + saida).toLocaleString("pt-BR")} tokens${lidos.size ? `, ${lidos.size} ${lidos.size === 1 ? "arquivo lido" : "arquivos lidos"}` : ""}).` });
   } catch (err) {
     await falha(classifyGeminiError(err));
   }
+}
+
+const MAX_RODADAS = 10;
+
+/** Ferramentas que todo funcionário tem: leitura completa do código do Junto. */
+export const FERRAMENTAS: FunctionDeclaration[] = [
+  {
+    name: "listar_arquivos",
+    description: "Lista os arquivos do repositório do Junto. Use prefixo para filtrar uma pasta, por exemplo src/components/.",
+    parametersJsonSchema: { type: "object", properties: { prefixo: { type: "string", description: "Começo do caminho, por exemplo src/app/. Vazio lista tudo." } } },
+  },
+  {
+    name: "ler_arquivo",
+    description: "Lê o conteúdo completo de um arquivo do repositório do Junto.",
+    parametersJsonSchema: { type: "object", properties: { caminho: { type: "string", description: "Caminho relativo, por exemplo src/components/CallView.tsx" } }, required: ["caminho"] },
+  },
+  {
+    name: "buscar_no_codigo",
+    description: "Procura um texto em todos os arquivos de texto do repositório e devolve as linhas encontradas.",
+    parametersJsonSchema: { type: "object", properties: { termo: { type: "string" }, prefixo: { type: "string", description: "Pasta onde procurar; vazio procura em tudo." } }, required: ["termo"] },
+  },
+];
+
+async function usarFerramenta(nome: string, args: Record<string, unknown>, branch: string, lidos: Set<string>): Promise<Record<string, unknown>> {
+  const texto = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+  if (nome === "listar_arquivos") {
+    const lista = await listarArquivos(branch) ?? await listarArquivos("main");
+    if (!lista) return { erro: "O GitHub não respondeu agora." };
+    const prefixo = texto(args.prefixo);
+    const filtrados = lista.filter((a) => a.startsWith(prefixo));
+    return { arquivos: filtrados.slice(0, 400), total: filtrados.length };
+  }
+  if (nome === "ler_arquivo") {
+    const caminho = texto(args.caminho).replace(/^\.?\//, "");
+    if (!caminhoValido(caminho)) return { erro: "Caminho inválido." };
+    const conteudo = await lerArquivo(branch, caminho) ?? await lerArquivo("main", caminho);
+    if (conteudo === null) return { erro: `Arquivo não encontrado: ${caminho}` };
+    lidos.add(caminho);
+    return { caminho, conteudo };
+  }
+  if (nome === "buscar_no_codigo") {
+    const termo = texto(args.termo);
+    if (termo.length < 2) return { erro: "Termo muito curto." };
+    const achados = await buscarNoCodigo(branch, termo, texto(args.prefixo));
+    return achados === null ? { erro: "O GitHub não respondeu agora." } : { achados };
+  }
+  return { erro: `Ferramenta desconhecida: ${nome}` };
 }
