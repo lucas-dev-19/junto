@@ -492,3 +492,62 @@ describe("erros passageiros da câmera", () => {
     expect(isTransientCameraError(null)).toBe(false);
   });
 });
+
+describe("foto de perfil", () => {
+  const ID = "0f8fad5b-d9cb-469f-a165-70867728950e";
+  it("aceita só caminho da própria pasta, em JPEG", async () => {
+    const { caminhoFotoValido, novoCaminhoFoto } = await import("../src/lib/avatar");
+    const c = novoCaminhoFoto(ID, 1_700_000_000_000);
+    expect(caminhoFotoValido(c)).toBe(true);
+    expect(c.startsWith(`${ID}/`)).toBe(true);
+    expect(caminhoFotoValido("https://fora.com/x.jpg")).toBe(false);
+    expect(caminhoFotoValido(`${ID}/../x.jpg`)).toBe(false);
+    expect(caminhoFotoValido(`${ID}/x.png`)).toBe(false);
+    expect(caminhoFotoValido(null)).toBe(false);
+  });
+  it("monta a URL pública e recusa caminho estranho", async () => {
+    const { urlDaFoto } = await import("../src/lib/avatar");
+    expect(urlDaFoto(`${ID}/abc.jpg`, "https://x.supabase.co/")).toBe(`https://x.supabase.co/storage/v1/object/public/avatars/${ID}/abc.jpg`);
+    expect(urlDaFoto("javascript:alert(1)", "https://x.supabase.co")).toBeNull();
+    expect(urlDaFoto(`${ID}/abc.jpg`, "")).toBeNull();
+  });
+  it("recorta o quadrado do centro e barra arquivo errado", async () => {
+    const { recorteQuadrado, problemaDaFoto, MAX_FOTO_ORIGINAL } = await import("../src/lib/avatar");
+    expect(recorteQuadrado(4000, 3000)).toEqual({ sx: 500, sy: 0, lado: 3000 });
+    expect(recorteQuadrado(1080, 1920)).toEqual({ sx: 0, sy: 420, lado: 1080 });
+    expect(problemaDaFoto({ type: "image/heic", size: 3_000_000 })).toBeNull();
+    expect(problemaDaFoto({ type: "application/pdf", size: 10 })).toMatch(/imagem/);
+    expect(problemaDaFoto({ type: "image/jpeg", size: MAX_FOTO_ORIGINAL + 1 })).toMatch(/grande/);
+  });
+  it("cores antigas viram cores da paleta atual", async () => {
+    const { corDoAvatar, CORES_AVATAR, COR_AVATAR_PADRAO } = await import("../src/lib/avatar");
+    expect(CORES_AVATAR).toContain(corDoAvatar("#8263DC"));
+    expect(CORES_AVATAR).toContain(corDoAvatar("#1f3a5f"));
+    expect(corDoAvatar(null)).toBe(COR_AVATAR_PADRAO);
+  });
+});
+
+describe("modo escuro", () => {
+  it("automático segue o aparelho; claro e escuro são fixos", async () => {
+    const { temaEfetivo, lerEscolha } = await import("../src/lib/tema");
+    expect(temaEfetivo("sistema", true)).toBe("escuro");
+    expect(temaEfetivo("sistema", false)).toBe("claro");
+    expect(temaEfetivo("claro", true)).toBe("claro");
+    expect(temaEfetivo("escuro", false)).toBe("escuro");
+    expect(lerEscolha("qualquer")).toBe("sistema");
+    expect(lerEscolha(null)).toBe("sistema");
+  });
+  it("o script do <head> é válido e usa a mesma chave", async () => {
+    const { SCRIPT_TEMA, CHAVE_TEMA } = await import("../src/lib/tema");
+    expect(() => new Function(SCRIPT_TEMA)).not.toThrow();
+    expect(SCRIPT_TEMA).toContain(CHAVE_TEMA);
+  });
+  it("todo token de cor do tema claro tem valor no escuro", async () => {
+    const { readFileSync } = await import("node:fs");
+    const css = readFileSync(new URL("../src/app/globals.css", import.meta.url), "utf8");
+    const tokens = (bloco: string) => new Set([...bloco.matchAll(/--(color-[a-z-]+):/g)].map((m) => m[1]));
+    const claro = tokens(css.split("@theme {")[1].split("}")[0]);
+    const escuro = tokens(css.split(':root[data-tema="escuro"] {')[1].split("}")[0]);
+    expect([...claro].filter((t) => !escuro.has(t))).toEqual([]);
+  });
+});
