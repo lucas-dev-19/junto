@@ -14,7 +14,7 @@ export default function RecoverPage() {
   }
   return (
     <AuthShell title="Recuperar senha" subtitle="Enviaremos um link para você criar uma nova senha.">
-      {sent ? <p>Se existir uma conta com esse e-mail, o link já está a caminho. <Link className="font-semibold text-marinho" href="/login">Voltar</Link></p> : (
+      {sent ? <p>Se existir uma conta com esse e-mail, o link já está a caminho. <Link className="font-semibold text-realce" href="/login">Voltar</Link></p> : (
         <form onSubmit={submit} className="space-y-4">
           <Field label="E-mail" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
           <Button type="submit" disabled={busy} className="w-full">{busy ? "Enviando…" : "Enviar link"}</Button>

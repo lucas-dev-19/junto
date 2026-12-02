@@ -25,7 +25,7 @@ export default function SignupPage() {
     if (data.session) { location.href = "/"; return; }
     setSent(true);
   }
-  if (sent) return <AuthShell title="Confira seu e-mail" subtitle={`Enviamos um link de confirmação para ${f.email}.`}><Link className="font-semibold text-marinho" href="/login">Voltar ao login</Link></AuthShell>;
+  if (sent) return <AuthShell title="Confira seu e-mail" subtitle={`Enviamos um link de confirmação para ${f.email}.`}><Link className="font-semibold text-realce" href="/login">Voltar ao login</Link></AuthShell>;
   return (
     <AuthShell title="Crie sua conta" subtitle="Escolha seu idioma uma vez. A gente cuida do resto.">
       <form onSubmit={submit} className="space-y-4">
@@ -34,13 +34,13 @@ export default function SignupPage() {
         <Field label="E-mail" type="email" autoComplete="email" required value={f.email} onChange={set("email")} />
         <Field label="Senha" type="password" autoComplete="new-password" required value={f.password} onChange={set("password")} />
         <label className="block text-sm font-semibold">Seu idioma principal
-          <select className="mt-1 w-full rounded-2xl border border-marinho/20 bg-white px-4 py-3 font-normal" value={f.primary_language} onChange={set("primary_language")}>
+          <select className="mt-1 w-full rounded-2xl border border-marinho/20 bg-cartao px-4 py-3 font-normal" value={f.primary_language} onChange={set("primary_language")}>
             {LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.native}</option>)}
           </select>
         </label>
         {error && <p role="alert" className="text-sm font-semibold text-perigo">{error}</p>}
         <Button type="submit" disabled={busy} className="w-full">{busy ? "Criando…" : "Criar conta"}</Button>
-        <p className="text-sm">Já tem conta? <Link className="font-semibold text-marinho" href="/login">Entrar</Link></p>
+        <p className="text-sm">Já tem conta? <Link className="font-semibold text-realce" href="/login">Entrar</Link></p>
       </form>
     </AuthShell>
   );

@@ -10,7 +10,7 @@ export default function ErrorPage({ error, reset }: { error: Error & { digest?: 
       <p className="text-tinta-suave">Não foi culpa sua. Tente de novo; se continuar, volte daqui a alguns minutos.</p>
       <div className="flex gap-3">
         <button onClick={reset} className="rounded-full bg-marinho px-6 py-3 font-bold text-white">Tentar de novo</button>
-        <a href="/" className="rounded-full bg-white px-6 py-3 font-bold ring-1 ring-marinho/20">Ir para o início</a>
+        <a href="/" className="rounded-full bg-cartao px-6 py-3 font-bold ring-1 ring-marinho/20">Ir para o início</a>
       </div>
     </main>
   );
