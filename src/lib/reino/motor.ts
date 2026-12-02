@@ -47,7 +47,9 @@ export async function executarPedido(pedidoId: string): Promise<void> {
   if (!f) return;
 
   if (f.motor_provedor !== "gemini") {
-    await db.from("reino_pedidos").update({ status: "aguardando_motor", motor_provedor: f.motor_provedor, motor_modelo: f.motor_modelo }).eq("id", pedido.id);
+    const { data: guardado } = await db.from("reino_pedidos").update({ status: "aguardando_motor", motor_provedor: f.motor_provedor, motor_modelo: f.motor_modelo })
+      .eq("id", pedido.id).eq("status", "na_fila").select("id");
+    if (!guardado?.length) return;
     await registrar({ tipo: "pedido_aguardando_motor", funcionarioId: f.id, resultado: "pendente",
       mensagem: `${f.nome} recebeu "${pedido.titulo}", mas o motor dele (${f.motor_provedor}) ainda não está ligado ao Reino. O pedido fica guardado.` });
     return;
@@ -57,7 +59,10 @@ export async function executarPedido(pedidoId: string): Promise<void> {
     .gte("iniciado_em", inicioDeHoje()).in("status", ["em_andamento", "concluido", "falhou"]);
   const modelo = f.motor_modelo.startsWith("gemini") ? f.motor_modelo : DEFAULT_TEXT_MODEL;
   const inicio = new Date().toISOString();
-  await db.from("reino_pedidos").update({ status: "em_andamento", iniciado_em: inicio, motor_provedor: "gemini", motor_modelo: modelo }).eq("id", pedido.id);
+  // Pega o pedido de forma atômica: se outra execução já pegou, esta para aqui (nada roda duas vezes).
+  const { data: pego } = await db.from("reino_pedidos").update({ status: "em_andamento", iniciado_em: inicio, motor_provedor: "gemini", motor_modelo: modelo })
+    .eq("id", pedido.id).eq("status", "na_fila").select("id");
+  if (!pego?.length) return;
 
   const falha = async (motivo: keyof typeof MENSAGEM_ERRO) => {
     const msg = MENSAGEM_ERRO[motivo];

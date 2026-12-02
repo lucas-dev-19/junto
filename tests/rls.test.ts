@@ -333,7 +333,8 @@ describe("Reino do Junto (0007)", () => {
     expect(new Set(f.rows.map((r) => r.estado))).toEqual(new Set(["ocioso"]));
     expect(new Set(f.rows.map((r) => r.tipo))).toEqual(new Set(["orquestrador", "desenvolvedor", "pesquisador", "revisor", "testador"]));
     const livro = await db.query<{ tipo: string; n: number }>(`select tipo, count(*)::int n from reino_ocorrencias group by tipo order by tipo`);
-    expect(livro.rows).toEqual([{ tipo: "funcionario_admitido", n: 5 }, { tipo: "reino_fundado", n: 1 }]);
+    // a 0008 (aplicada junto) troca o motor de Hefesto e Talos para o Gemini e registra isso
+    expect(livro.rows).toEqual([{ tipo: "funcionario_admitido", n: 5 }, { tipo: "motor_trocado", n: 2 }, { tipo: "reino_fundado", n: 1 }]);
   });
 
   it("usuário logado não lê nem grava nada do Reino (só o servidor, com a chave de serviço)", async () => {
@@ -362,5 +363,19 @@ describe("Reino do Junto (0007)", () => {
     await db.exec(readFileSync(join(__dirname, "../supabase/migrations/0007.sql"), "utf8"));
     expect((await db.query<{ n: number }>(`select count(*)::int n from reino_funcionarios`)).rows[0].n).toBe(5);
     expect((await db.query<{ n: number }>(`select count(*)::int n from reino_ocorrencias where tipo in ('reino_fundado', 'funcionario_admitido')`)).rows[0].n).toBe(6);
+  });
+});
+
+describe("Reino: motor ligado para todos (0008)", () => {
+  it("troca o motor Claude Code pelo Gemini, devolve pedidos guardados à fila e registra no Livro", async () => {
+    const hef = (await db.query<{ id: string }>("select id from reino_funcionarios where slug = 'hefesto'")).rows[0].id;
+    await db.query("update reino_funcionarios set motor_provedor = 'claude-code' where slug = 'hefesto'");
+    await db.query(`insert into reino_pedidos (funcionario_id, titulo, descricao, status) values ('${hef}', 'Teste', 'x', 'aguardando_motor')`);
+    await db.exec(readFileSync(join(__dirname, "../supabase/migrations/0008.sql"), "utf8"));
+    expect((await db.query<{ n: number }>("select count(*)::int n from reino_funcionarios where motor_provedor <> 'gemini'")).rows[0].n).toBe(0);
+    expect((await db.query<{ n: number }>("select count(*)::int n from reino_pedidos where status = 'aguardando_motor'")).rows[0].n).toBe(0);
+    expect((await db.query<{ n: number }>("select count(*)::int n from reino_pedidos where status = 'na_fila'")).rows[0].n).toBe(1);
+    expect((await db.query<{ n: number }>("select count(*)::int n from reino_ocorrencias where tipo in ('motor_trocado', 'pedido_devolvido_a_fila')")).rows[0].n).toBeGreaterThanOrEqual(2);
+    await db.exec(readFileSync(join(__dirname, "../supabase/migrations/0008.sql"), "utf8")); // idempotente
   });
 });

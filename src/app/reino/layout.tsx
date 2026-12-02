@@ -1,7 +1,9 @@
 import type { Metadata, Viewport } from "next";
 import { EB_Garamond } from "next/font/google";
 import { exigirDono } from "@/lib/reino/acesso";
-import { carregarEstado } from "@/lib/reino/dados";
+import { after } from "next/server";
+import { carregarEstado, pedidosParados } from "@/lib/reino/dados";
+import { executarPedido } from "@/lib/reino/motor";
 import { branchDaSemana, proximaConsolidacao } from "@/lib/reino/semana";
 import { ReinoShell } from "@/components/reino/ReinoShell";
 import "./reino.css";
@@ -15,6 +17,8 @@ export const dynamic = "force-dynamic";
 export default async function ReinoLayout({ children }: { children: React.ReactNode }) {
   await exigirDono();
   const estado = await carregarEstado();
+  // Garante que nenhum pedido fique parado na fila: o Reino retoma a cada atualização da tela.
+  for (const id of await pedidosParados()) after(() => executarPedido(id));
   const agora = new Date();
   return (
     <div className={`${garamond.variable} reino`}>

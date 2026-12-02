@@ -226,3 +226,11 @@ export async function buscarFuncionarioPorId(id: string): Promise<Funcionario | 
   if (error) falhar("o funcionário", error);
   return (data as unknown as Funcionario) ?? null;
 }
+
+/** Pedidos na fila há mais de 10 s (a execução anterior não começou ou foram devolvidos à fila). */
+export async function pedidosParados(): Promise<string[]> {
+  const limite = new Date(Date.now() - 10_000).toISOString();
+  const { data, error } = await banco().from("reino_pedidos").select("id").eq("status", "na_fila").lt("criado_em", limite).order("criado_em").limit(3);
+  if (error) return [];
+  return (data ?? []).map((r) => (r as { id: string }).id);
+}
