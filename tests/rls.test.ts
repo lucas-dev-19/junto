@@ -320,3 +320,47 @@ describe("canal privado da chamada (0006)", () => {
     await db.exec(readFileSync(join(__dirname, "../supabase/migrations/0006.sql"), "utf8"));
   });
 });
+
+describe("Reino do Junto (0007)", () => {
+  const TABELAS = ["reino_config", "reino_departamentos", "reino_cargos", "reino_funcionarios", "reino_ocorrencias", "reino_audiencias", "reino_consumo", "reino_pedidos"];
+
+  it("funda o Reino com configuração, 5 cargos e 5 funcionários ociosos, e registra isso no Livro", async () => {
+    const cfg = await db.query<{ max_agentes_simultaneos: number; modo: string }>(`select max_agentes_simultaneos, modo from reino_config`);
+    expect(cfg.rows).toEqual([{ max_agentes_simultaneos: 2, modo: "economico" }]);
+    const f = await db.query<{ slug: string; estado: string; tipo: string }>(
+      `select f.slug, f.estado, c.tipo from reino_funcionarios f join reino_cargos c on c.id = f.cargo_id order by f.slug`);
+    expect(f.rows.map((r) => r.slug)).toEqual(["hefesto", "morpheus", "sibila", "talos", "tome"]);
+    expect(new Set(f.rows.map((r) => r.estado))).toEqual(new Set(["ocioso"]));
+    expect(new Set(f.rows.map((r) => r.tipo))).toEqual(new Set(["orquestrador", "desenvolvedor", "pesquisador", "revisor", "testador"]));
+    const livro = await db.query<{ tipo: string; n: number }>(`select tipo, count(*)::int n from reino_ocorrencias group by tipo order by tipo`);
+    expect(livro.rows).toEqual([{ tipo: "funcionario_admitido", n: 5 }, { tipo: "reino_fundado", n: 1 }]);
+  });
+
+  it("usuário logado não lê nem grava nada do Reino (só o servidor, com a chave de serviço)", async () => {
+    for (const t of TABELAS) {
+      expect((await as(LUCAS, () => db.query(`select * from ${t}`)) as { rows: unknown[] }).rows).toHaveLength(0);
+    }
+    await expect(as(LUCAS, () => db.query(`insert into reino_ocorrencias (tipo, mensagem) values ('teste', 'invasão')`))).rejects.toThrow();
+    await expect(as(LUCAS, () => db.query(`update reino_config set max_agentes_simultaneos = 6`))).resolves.toMatchObject({ affectedRows: 0 });
+    expect((await db.query<{ m: number }>(`select max_agentes_simultaneos m from reino_config`)).rows[0].m).toBe(2);
+  });
+
+  it("o Livro das Ocorrências não pode ser alterado nem apagado, nem pelo servidor", async () => {
+    await db.query(`insert into reino_ocorrencias (tipo, resultado, mensagem) values ('teste', 'info', 'registro de teste')`);
+    await expect(db.query(`update reino_ocorrencias set mensagem = 'reescrito'`)).rejects.toThrow(/livro_imutavel/);
+    await expect(db.query(`delete from reino_ocorrencias`)).rejects.toThrow(/livro_imutavel/);
+    await expect(db.query(`delete from reino_funcionarios where slug = 'tome'`)).rejects.toThrow(); // tem histórico: arquive, não apague
+  });
+
+  it("valida os campos: limite de agentes, estado e tipo de ocorrência", async () => {
+    await expect(db.query(`update reino_config set max_agentes_simultaneos = 7`)).rejects.toThrow();
+    await expect(db.query(`update reino_funcionarios set estado = 'feliz' where slug = 'talos'`)).rejects.toThrow();
+    await expect(db.query(`insert into reino_ocorrencias (tipo, mensagem) values ('Tipo Inválido!', 'x')`)).rejects.toThrow();
+  });
+
+  it("a migration 0007 pode ser aplicada de novo sem duplicar a fundação", async () => {
+    await db.exec(readFileSync(join(__dirname, "../supabase/migrations/0007.sql"), "utf8"));
+    expect((await db.query<{ n: number }>(`select count(*)::int n from reino_funcionarios`)).rows[0].n).toBe(5);
+    expect((await db.query<{ n: number }>(`select count(*)::int n from reino_ocorrencias where tipo in ('reino_fundado', 'funcionario_admitido')`)).rows[0].n).toBe(6);
+  });
+});
