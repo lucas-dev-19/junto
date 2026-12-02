@@ -120,11 +120,46 @@ describe("Reino: acesso ao código", () => {
   });
   it("todo funcionário tem as três ferramentas de leitura", async () => {
     const { FERRAMENTAS } = await import("@/lib/reino/motor");
-    expect(FERRAMENTAS.map((f) => f.name)).toEqual(["listar_arquivos", "ler_arquivo", "buscar_no_codigo"]);
+    expect(FERRAMENTAS.map((f) => f.name).slice(0, 3)).toEqual(["listar_arquivos", "ler_arquivo", "buscar_no_codigo"]);
   });
   it("separa blocos de código das respostas", async () => {
     const { separarBlocos } = await import("@/lib/reino/formato");
     const b = separarBlocos("Veja:\n```ts\nconst a = 1;\n```\nFim");
     expect(b).toEqual([{ codigo: false, linhas: ["Veja:"] }, { codigo: true, linhas: ["const a = 1;"] }, { codigo: false, linhas: ["Fim"] }]);
+  });
+});
+
+describe("Reino: funcionários alteram o código", () => {
+  it("o script do GitHub recusa caminhos perigosos e aplica escritas e exclusões", async () => {
+    const { caminhoPermitido, aplicar } = await import("../scripts/aplicar-alteracoes.mjs");
+    for (const ruim of [".github/workflows/x.yml", ".env.local", "src/.env", "../fora.ts", "/abs.ts", ".git/config"]) expect(caminhoPermitido(ruim)).toBe(false);
+    expect(caminhoPermitido("src/app/(app)/c/[id]/page.tsx")).toBe(true);
+    const { mkdtempSync, readFileSync, writeFileSync, existsSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const { tmpdir } = await import("node:os");
+    const raiz = mkdtempSync(join(tmpdir(), "reino-aplicar-"));
+    writeFileSync(join(raiz, "velho.ts"), "x");
+    aplicar({ arquivos: [{ caminho: "src/novo.ts", conteudo: "export const a = 1;\n" }, { caminho: "velho.ts", conteudo: null }] }, raiz);
+    expect(readFileSync(join(raiz, "src/novo.ts"), "utf8")).toBe("export const a = 1;\n");
+    expect(existsSync(join(raiz, "velho.ts"))).toBe(false);
+    expect(() => aplicar({ arquivos: [{ caminho: ".github/workflows/x.yml", conteudo: "x" }] }, raiz)).toThrow(/recusado/);
+  });
+
+  it("editar_arquivo troca um trecho único e recusa trecho ausente, repetido ou arquivo protegido", async () => {
+    const { usarFerramenta } = await import("@/lib/reino/motor");
+    const s = { branch: "s5_novembro", lidos: new Set<string>(), alteracoes: new Map<string, string | null>([["src/a.ts", "const a = 1;\nconst b = 2;\nconst b = 2;\n"]]) };
+    expect(await usarFerramenta("editar_arquivo", { caminho: "src/a.ts", trecho_atual: "const a = 1;", trecho_novo: "const a = 10;" }, s)).toMatchObject({ ok: true });
+    expect(s.alteracoes.get("src/a.ts")).toContain("const a = 10;");
+    expect(await usarFerramenta("editar_arquivo", { caminho: "src/a.ts", trecho_atual: "const b = 2;", trecho_novo: "x" }, s)).toMatchObject({ erro: expect.stringMatching(/2 vezes/) });
+    expect(await usarFerramenta("editar_arquivo", { caminho: "src/a.ts", trecho_atual: "não existe", trecho_novo: "x" }, s)).toMatchObject({ erro: expect.stringMatching(/não foi encontrado/) });
+    expect(await usarFerramenta("escrever_arquivo", { caminho: ".github/workflows/publicar.yml", conteudo: "x" }, s)).toMatchObject({ erro: expect.stringMatching(/protegido/) });
+    expect(await usarFerramenta("escrever_arquivo", { caminho: ".env.local", conteudo: "x" }, s)).toMatchObject({ erro: expect.stringMatching(/protegido/) });
+    expect(await usarFerramenta("escrever_arquivo", { caminho: "src/novo.ts", conteudo: "ok" }, s)).toMatchObject({ ok: true });
+    expect(await usarFerramenta("ler_arquivo", { caminho: "src/novo.ts" }, s)).toMatchObject({ conteudo: "ok" });
+  });
+
+  it("todo funcionário tem as ferramentas de leitura e de alteração", async () => {
+    const { FERRAMENTAS } = await import("@/lib/reino/motor");
+    expect(FERRAMENTAS.map((f) => f.name)).toEqual(["listar_arquivos", "ler_arquivo", "buscar_no_codigo", "editar_arquivo", "escrever_arquivo", "apagar_arquivo"]);
   });
 });

@@ -379,3 +379,14 @@ describe("Reino: motor ligado para todos (0008)", () => {
     await db.exec(readFileSync(join(__dirname, "../supabase/migrations/0008.sql"), "utf8")); // idempotente
   });
 });
+
+describe("Reino: alterações de código (0009)", () => {
+  it("fica fechada para o navegador, valida a branch e é idempotente", async () => {
+    expect(((await as(LUCAS, () => db.query("select * from reino_alteracoes"))) as { rows: unknown[] }).rows).toHaveLength(0);
+    const f = (await db.query<{ id: string }>("select id from reino_funcionarios where slug = 'hefesto'")).rows[0].id;
+    await expect(db.query(`insert into reino_alteracoes (funcionario_id, titulo, branch_base) values ('${f}', 'x', 'main')`)).rejects.toThrow();
+    await db.query(`insert into reino_alteracoes (funcionario_id, titulo, branch_base, arquivos) values ('${f}', 'x', 's5_novembro', '[{"caminho":"a.ts","conteudo":"x"}]')`);
+    await expect(as(LUCAS, () => db.query(`update reino_alteracoes set status = 'integrada'`))).resolves.toMatchObject({ affectedRows: 0 });
+    await db.exec(readFileSync(join(__dirname, "../supabase/migrations/0009.sql"), "utf8"));
+  });
+});

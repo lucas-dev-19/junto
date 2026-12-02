@@ -33,6 +33,10 @@ export const NOME_STATUS_PEDIDO: Record<string, string> = {
   na_fila: "Na fila", em_andamento: "Em andamento", concluido: "Concluído", falhou: "Falhou", cancelado: "Cancelado", aguardando_motor: "Aguardando motor",
 };
 
+export const NOME_STATUS_ALTERACAO: Record<string, string> = {
+  pendente: "Na fila do GitHub", aplicando: "Testando no GitHub", integrada: "Integrada na branch da semana", falhou: "Não passou nas verificações",
+};
+
 export const NOME_MOTOR: Record<string, string> = {
   gemini: "Google Gemini (nível gratuito)", "claude-code": "Claude Code (assinatura do Lucas)", anthropic: "API da Anthropic", openai: "API da OpenAI", local: "Modelo local",
 };

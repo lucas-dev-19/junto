@@ -236,3 +236,23 @@ export async function pedidosParados(): Promise<string[]> {
   if (error) return [];
   return (data ?? []).map((r) => (r as { id: string }).id);
 }
+
+export type Alteracao = {
+  id: string;
+  pedido_id: string | null;
+  titulo: string;
+  status: "pendente" | "aplicando" | "integrada" | "falhou";
+  arquivos: { caminho: string; conteudo: string | null }[];
+  branch: string | null;
+  pr_url: string | null;
+  resultado: string | null;
+  criado_em: string;
+};
+
+export async function listarAlteracoes(limite = 50): Promise<Alteracao[]> {
+  const { data, error } = await banco().from("reino_alteracoes")
+    .select("id, pedido_id, titulo, status, arquivos, branch, pr_url, resultado, criado_em")
+    .order("criado_em", { ascending: false }).limit(limite);
+  if (error) return []; // antes da migration 0009 a tabela não existe: a tela segue sem alterações
+  return (data ?? []) as unknown as Alteracao[];
+}

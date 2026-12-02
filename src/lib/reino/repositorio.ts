@@ -5,6 +5,12 @@ const IGNORAR = /^(node_modules\/|\.next\/|package-lock\.json$|tsconfig\.tsbuild
 const TEXTO = /\.(ts|tsx|js|mjs|cjs|json|md|sql|sh|yml|yaml|css|txt|example|gitignore|gitattributes)$|^[^.]+$/i;
 const LIMITE_ARQUIVO = 40_000;
 
+/** Caminhos que nenhum funcionário altera: workflows (o GitHub também recusa) e arquivos de segredos. */
+export function caminhoProtegido(c: string): boolean {
+  const nome = c.split("/").pop() ?? "";
+  return c.startsWith(".github/") || nome.startsWith(".env") || c.startsWith(".git/");
+}
+
 /** Caminho relativo seguro: sem "..", sem barra inicial, só caracteres comuns. */
 export function caminhoValido(c: string): boolean {
   return /^[\w.\-/[\]()@ ]{1,300}$/.test(c) && !c.startsWith("/") && !c.split("/").includes("..");
@@ -25,14 +31,14 @@ export async function listarArquivos(branch: string): Promise<string[] | null> {
   }
 }
 
-export async function lerArquivo(branch: string, caminho: string): Promise<string | null> {
+export async function lerArquivo(branch: string, caminho: string, limite = LIMITE_ARQUIVO): Promise<string | null> {
   if (!caminhoValido(caminho)) return null;
   try {
     const url = `https://raw.githubusercontent.com/${REPOSITORIO}/${encodeURIComponent(branch)}/${caminho.split("/").map(encodeURIComponent).join("/")}`;
     const r = await fetch(url, { next: { revalidate: 300 }, signal: AbortSignal.timeout(10_000) });
     if (!r.ok) return null;
     const t = await r.text();
-    return t.length > LIMITE_ARQUIVO ? `${t.slice(0, LIMITE_ARQUIVO)}\n… (arquivo cortado em ${LIMITE_ARQUIVO} caracteres)` : t;
+    return t.length > limite ? `${t.slice(0, limite)}\n… (arquivo cortado em ${limite} caracteres)` : t;
   } catch {
     return null;
   }
