@@ -17,5 +17,5 @@ export default function InvitePage({ params }: { params: Promise<{ code: string 
       router.replace(`/c/${conv}`);
     })();
   }, [code, router]);
-  return <div className="m-auto p-8 text-center">{error ? <p role="alert" className="font-bold text-coral">{error}</p> : <p className="font-bold text-tinta-suave">Aceitando convite…</p>}</div>;
+  return <div className="m-auto p-8 text-center">{error ? <p role="alert" className="font-bold text-perigo">{error}</p> : <p className="font-bold text-tinta-suave">Aceitando convite…</p>}</div>;
 }

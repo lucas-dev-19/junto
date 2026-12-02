@@ -60,30 +60,30 @@ export function Shell({ me, children }: { me: Profile; children: React.ReactNode
 
   return (
     <div className="flex h-dvh">
-      <aside className={`${inChat ? "hidden md:flex" : "flex"} w-full flex-col border-r border-roxo/10 bg-white md:w-80 md:shrink-0`}>
+      <aside className={`${inChat ? "hidden md:flex" : "flex"} w-full flex-col border-r border-marinho/10 bg-white md:w-80 md:shrink-0`}>
         <header className="flex items-center justify-between p-4"><Logo size={30} />
-          <span className={`flex items-center gap-1.5 text-xs font-semibold ${online ? "text-tinta-suave" : "text-coral"}`}>
-            <span className={`h-2 w-2 rounded-full ${online ? "bg-emerald-500" : "bg-coral pulso"}`} />{online ? "Online" : "Reconectando…"}
+          <span className={`flex items-center gap-1.5 text-xs font-semibold ${online ? "text-tinta-suave" : "text-perigo"}`}>
+            <span className={`h-2 w-2 rounded-full ${online ? "bg-salvia-escura" : "bg-perigo pulso"}`} />{online ? "Online" : "Reconectando…"}
           </span>
         </header>
-        <div className="px-4"><input aria-label="Buscar conversas" placeholder="Buscar conversas" value={q} onChange={(e) => setQ(e.target.value)} className="w-full rounded-full bg-creme px-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-roxo/40" /></div>
+        <div className="px-4"><input aria-label="Buscar conversas" placeholder="Buscar conversas" value={q} onChange={(e) => setQ(e.target.value)} className="w-full rounded-full bg-fundo px-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-marinho/40" /></div>
         <nav className="mt-3 flex-1 overflow-y-auto px-2">
           {filtered.length === 0 && <p className="p-4 text-sm text-tinta-suave">{convs.length ? "Nenhuma conversa encontrada." : "Ainda sem conversas. Adicione um amigo em Contatos para começar."}</p>}
           {filtered.map((c) => (
-            <Link key={c.conversation_id} href={`/c/${c.conversation_id}`} className={`flex items-center gap-3 rounded-2xl p-3 ${pathname === `/c/${c.conversation_id}` ? "bg-roxo-claro" : "hover:bg-creme"}`}>
+            <Link key={c.conversation_id} href={`/c/${c.conversation_id}`} className={`flex items-center gap-3 rounded-2xl p-3 ${pathname === `/c/${c.conversation_id}` ? "bg-marinho-claro" : "hover:bg-salvia-clara"}`}>
               <Avatar name={c.other_name} color={c.other_color} />
               <span className="min-w-0 flex-1">
                 <span className="block truncate font-bold">{c.other_name}</span>
                 <span className="block truncate text-sm text-tinta-suave">{c.last_text ?? "Diga olá 👋"}</span>
               </span>
-              {c.unread > 0 && <span aria-label={`${c.unread} não lidas`} className="rounded-full bg-coral px-2 py-0.5 text-xs font-extrabold text-white">{c.unread}</span>}
+              {c.unread > 0 && <span aria-label={`${c.unread} não lidas`} className="rounded-full bg-salvia-escura px-2 py-0.5 text-xs font-extrabold text-white">{c.unread}</span>}
             </Link>
           ))}
         </nav>
-        <footer className="flex items-center gap-1 border-t border-roxo/10 p-3 text-sm font-bold">
-          <Link href="/contatos" className="relative flex-1 rounded-full px-3 py-2 text-center hover:bg-creme">Contatos{pending > 0 && <span className="ml-1 rounded-full bg-amarelo px-1.5 text-xs">{pending}</span>}</Link>
-          <Link href="/perfil" className="flex-1 rounded-full px-3 py-2 text-center hover:bg-creme">Perfil</Link>
-          <Link href="/configuracoes" className="flex-1 rounded-full px-3 py-2 text-center hover:bg-creme">Ajustes</Link>
+        <footer className="flex items-center gap-1 border-t border-marinho/10 p-3 text-sm font-bold">
+          <Link href="/contatos" className="relative flex-1 rounded-full px-3 py-2 text-center hover:bg-salvia-clara">Contatos{pending > 0 && <span className="ml-1 rounded-full bg-salvia px-1.5 text-xs text-tinta">{pending}</span>}</Link>
+          <Link href="/perfil" className="flex-1 rounded-full px-3 py-2 text-center hover:bg-salvia-clara">Perfil</Link>
+          <Link href="/configuracoes" className="flex-1 rounded-full px-3 py-2 text-center hover:bg-salvia-clara">Ajustes</Link>
         </footer>
       </aside>
       <main className={`${inChat ? "flex" : "hidden md:flex"} min-w-0 flex-1 flex-col`}>{children}</main>

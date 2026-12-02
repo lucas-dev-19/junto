@@ -85,14 +85,62 @@ export function parsePcmRate(mimeType: string | undefined, fallback = LIVE_OUTPU
 }
 
 /**
- * Velocidade de reprodução da voz traduzida conforme o atraso acumulado.
- * O modelo às vezes entrega áudio mais rápido que o tempo real; acelerar um pouco evita o atraso crescer.
+ * Quanto silêncio dá para tirar da voz traduzida, conforme o atraso acumulado (null = não mexer).
+ * O modelo às vezes entrega o áudio em rajadas. Para o atraso não crescer, cortamos pausas, nunca aceleramos:
+ * acelerar um AudioBufferSourceNode deixa a voz aguda e estraga o timbre parecido com o de quem falou.
  */
-export function catchUpRate(backlogSeconds: number): number {
-  if (backlogSeconds > 2) return 1.4;
-  if (backlogSeconds > 1) return 1.25;
-  if (backlogSeconds > 0.5) return 1.1;
-  return 1;
+export function silenceTrimFor(backlogSeconds: number): { minSilenceMs: number; keepMs: number } | null {
+  if (backlogSeconds > 1.5) return { minSilenceMs: 60, keepMs: 20 };
+  if (backlogSeconds > 0.4) return { minSilenceMs: 120, keepMs: 60 };
+  return null;
+}
+
+/**
+ * Tira trechos de silêncio da voz traduzida sem mudar o tom nem a velocidade da fala.
+ * Analisa janelas de 10 ms: uma pausa interna com pelo menos `minSilenceMs` encolhe para `keepMs`
+ * (metade antes e metade depois). Silêncio encostado no começo ou no fim do pedaço some por inteiro,
+ * porque pode ser o meio de uma pausa que continua nos pedaços vizinhos.
+ */
+export function trimSilence(
+  samples: Float32Array,
+  sampleRate: number,
+  opts: { minSilenceMs: number; keepMs: number; threshold?: number },
+): Float32Array<ArrayBuffer> {
+  const threshold = opts.threshold ?? 0.012;
+  const win = Math.max(1, Math.round(sampleRate / 100));
+  const n = Math.ceil(samples.length / win);
+  const silent = new Uint8Array(n);
+  for (let w = 0; w < n; w++) {
+    let peak = 0;
+    for (let i = w * win, end = Math.min(samples.length, i + win); i < end; i++) peak = Math.max(peak, Math.abs(samples[i]));
+    silent[w] = peak < threshold ? 1 : 0;
+  }
+  const keep = new Uint8Array(n).fill(1);
+  const minWins = Math.max(1, Math.ceil(opts.minSilenceMs / 10));
+  const keepWins = Math.max(0, Math.floor(opts.keepMs / 10));
+  for (let w = 0; w < n; ) {
+    if (!silent[w]) { w++; continue; }
+    let e = w;
+    while (e < n && silent[e]) e++;
+    const atStart = w === 0, atEnd = e === n;
+    if (atStart || atEnd || e - w >= minWins) {
+      const head = atStart ? 0 : Math.ceil(keepWins / 2);
+      const tail = atEnd ? 0 : Math.floor(keepWins / 2);
+      for (let k = w + head; k < e - tail; k++) keep[k] = 0;
+    }
+    w = e;
+  }
+  let total = 0;
+  for (let w = 0; w < n; w++) if (keep[w]) total += Math.min(samples.length, (w + 1) * win) - w * win;
+  const out = new Float32Array(total);
+  let o = 0;
+  for (let w = 0; w < n; w++) {
+    if (!keep[w]) continue;
+    const start = w * win, end = Math.min(samples.length, start + win);
+    out.set(samples.subarray(start, end), o);
+    o += end - start;
+  }
+  return out;
 }
 
 /** Fim de frase: . ! ? … (com aspas ou parênteses de fechamento opcionais). */

@@ -9,7 +9,8 @@ import { Avatar } from "./ui";
 export type PeerView = {
   id: string; name: string; color: string; language: string;
   conn: "waiting" | "connecting" | "connected" | "lost";
-  video: MediaStream | null; camera: boolean;
+  /** camera: a pessoa ligou a câmera. frames: a imagem está chegando de fato. */
+  video: MediaStream | null; camera: boolean; frames: boolean;
   translation: TranslationState; speaking: boolean; notice: string | null;
   caption: { final: string[]; partial: string; source: string }; captionAt: number;
 };
@@ -23,31 +24,36 @@ type Props = { view: PeerView; self?: boolean; myLanguage: string; captionsOn: b
  */
 export function CallTile({ view, self = false, myLanguage, captionsOn, avatarPx, className = "" }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
-  const showVideo = !!view.video && view.camera;
+  // Só mostra o vídeo quando a imagem chega: câmera ligada sem quadro vira avatar com "Ligando a câmera…", não tela preta.
+  const showVideo = !!view.video && view.camera && (self || view.frames);
+  const waitingImage = !self && view.camera && !view.frames && view.conn === "connected";
   useEffect(() => {
     const el = videoRef.current;
     if (!el) return;
     el.srcObject = view.video;
     if (view.video) el.play().catch(() => {});
   }, [view.video]);
+  // Navegadores pausam vídeo escondido; ao aparecer de novo, garante que está tocando.
+  useEffect(() => { if (showVideo) videoRef.current?.play().catch(() => {}); }, [showVideo]);
 
   const caption = [...view.caption.final, view.caption.partial].filter(Boolean).join(" ");
   const source = view.caption.source.trim();
   const hasText = !!caption || !!source;
   const lang = self ? myLanguage : view.language;
   return (
-    <div className={`overflow-hidden bg-[#3d3450] ${view.speaking ? "ring-[0.3em] ring-inset ring-amarelo" : ""} ${className}`}
+    <div className={`overflow-hidden bg-marinho ${view.speaking ? "ring-[0.3em] ring-inset ring-salvia" : ""} ${className}`}
       aria-label={self ? "Você" : view.name}>
       {view.video && <video ref={videoRef} autoPlay playsInline muted className={`absolute inset-0 h-full w-full object-cover ${showVideo ? "" : "hidden"}`} />}
       {!showVideo && (
-        <div className="absolute inset-0 flex items-center justify-center">
-          <span className={view.conn === "waiting" || view.conn === "connecting" ? "pulso rounded-full" : "rounded-full"}>
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-[0.6em]">
+          <span className={view.conn === "waiting" || view.conn === "connecting" || waitingImage ? "pulso rounded-full" : "rounded-full"}>
             <Avatar name={self ? "Você" : view.name} color={view.color} size={avatarPx} />
           </span>
+          {waitingImage && <p className="text-[0.8em] font-semibold text-white/80">Ligando a câmera…</p>}
         </div>
       )}
       {view.speaking && !self && (
-        <p className="absolute left-[0.8em] top-[0.8em] rounded-full bg-amarelo px-[0.8em] py-[0.25em] text-[0.8em] font-extrabold text-tinta shadow">
+        <p className="absolute left-[0.8em] top-[0.8em] rounded-full bg-salvia px-[0.8em] py-[0.25em] text-[0.8em] font-extrabold text-tinta shadow">
           Falando em {languageName(view.language)}
         </p>
       )}
@@ -62,10 +68,10 @@ export function CallTile({ view, self = false, myLanguage, captionsOn, avatarPx,
           <p className="mb-[0.4em] text-center text-[0.7em] text-white/55">Legendas ligadas · aparecem quando {view.name} falar</p>
         )}
         {!self && view.translation === "unavailable" && view.notice && (
-          <p className="mb-[0.4em] text-[0.75em] font-semibold text-amarelo">{view.notice} Você está ouvindo o áudio original.</p>
+          <p className="mb-[0.4em] text-[0.75em] font-semibold text-salvia-clara">{view.notice} Você está ouvindo o áudio original.</p>
         )}
         <div className="flex items-center gap-[0.6em]">
-          <span aria-hidden className={`inline-block h-[0.65em] w-[0.65em] shrink-0 rounded-full ${view.speaking ? "animate-pulse bg-emerald-400" : "bg-white/40"}`} />
+          <span aria-hidden className={`inline-block h-[0.65em] w-[0.65em] shrink-0 rounded-full ${view.speaking ? "animate-pulse bg-salvia" : "bg-white/40"}`} />
           <div className="min-w-0">
             <p className="truncate text-[0.95em] font-extrabold leading-tight">{self ? "Você" : view.name}</p>
             <p className="truncate text-[0.75em] text-white/85" lang={lang}>{languageLine({ self, language: view.language, myLanguage, translation: view.translation })}</p>
