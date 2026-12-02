@@ -3,7 +3,7 @@ import { carregarEstado, listarPedidos } from "@/lib/reino/dados";
 import { dataHora, MOTORES_LIGADOS, NOME_STATUS_PEDIDO } from "@/lib/reino/formato";
 import { repetirPedido } from "../acoes";
 import { FormPedido } from "@/components/reino/Formularios";
-import { PaginaReino, Painel, Selo, Vazio } from "@/components/reino/ui";
+import { PaginaReino, Painel, Selo, TextoFormatado, Vazio } from "@/components/reino/ui";
 
 export default async function Pedidos({ searchParams }: { searchParams: Promise<{ para?: string }> }) {
   const { para } = await searchParams;
@@ -40,7 +40,7 @@ export default async function Pedidos({ searchParams }: { searchParams: Promise<
                   {p.resposta && (
                     <details open className="mt-2 text-sm">
                       <summary className="cursor-pointer text-[var(--r-verde-suave)]">Resposta</summary>
-                      <div className="mt-1 whitespace-pre-wrap leading-relaxed">{p.resposta}</div>
+                      <div className="mt-1"><TextoFormatado texto={p.resposta} /></div>
                     </details>
                   )}
                   {p.erro && <p className="mt-2 text-sm text-[var(--r-erro)]">{p.erro}</p>}
