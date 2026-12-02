@@ -23,7 +23,7 @@ export function Icon({ name }: { name: keyof typeof ICONS }) {
 }
 
 function RailButton({ label, icon, active = false, danger = false, disabled = false, onClick }: { label: string; icon: keyof typeof ICONS; active?: boolean; danger?: boolean; disabled?: boolean; onClick(): void }) {
-  const tone = danger ? "bg-coral text-white hover:brightness-95" : active ? "bg-white text-tinta" : "bg-black/45 text-white hover:bg-black/60";
+  const tone = danger ? "bg-perigo text-white ring-2 ring-white/80 hover:brightness-95" : active ? "bg-white text-tinta" : "bg-black/45 text-white hover:bg-black/60";
   return (
     <button type="button" onClick={onClick} disabled={disabled} aria-label={label} title={label} aria-pressed={danger ? undefined : active}
       className={`flex w-[4.8em] flex-col items-center gap-[0.3em] rounded-[1.1em] px-[0.3em] py-[0.55em] text-[0.7em] font-bold leading-none shadow-md backdrop-blur transition disabled:opacity-40 ${tone}`}>
@@ -63,7 +63,7 @@ function Sheet({ title, onClose, children }: { title: string; onClose(): void; c
     <div role="dialog" aria-label={title} className="absolute inset-0 z-40 flex items-end justify-center bg-black/40 p-4 sm:items-center" onClick={onClose}>
       <div className="max-h-[80%] w-full max-w-sm overflow-y-auto rounded-3xl bg-white p-4 text-tinta shadow-2xl" onClick={(e) => e.stopPropagation()} style={{ fontSize: 16 }}>
         <div className="mb-3 flex items-center justify-between"><h2 className="text-lg font-extrabold">{title}</h2>
-          <button type="button" onClick={onClose} className="rounded-full px-3 py-1 text-sm font-bold text-tinta-suave hover:bg-creme">Fechar</button></div>
+          <button type="button" onClick={onClose} className="rounded-full px-3 py-1 text-sm font-bold text-tinta-suave hover:bg-salvia-clara">Fechar</button></div>
         {children}
       </div>
     </div>
@@ -78,7 +78,7 @@ export function LanguageSheet({ current, onPick, onClose }: { current: string; o
       <ul className="space-y-1">
         {LANGUAGES.map((l) => (
           <li key={l.code}><button type="button" onClick={() => onPick(l.code)} aria-current={l.code === current}
-            className={`flex w-full items-center justify-between rounded-2xl px-4 py-3 text-left font-bold ${l.code === current ? "bg-roxo text-white" : "bg-creme hover:bg-roxo-claro"}`}>
+            className={`flex w-full items-center justify-between rounded-2xl px-4 py-3 text-left font-bold ${l.code === current ? "bg-marinho text-white" : "bg-fundo hover:bg-marinho-claro"}`}>
             <span>{l.native}</span><span className="text-sm font-semibold opacity-70">{l.name}</span></button></li>))}
       </ul>
     </Sheet>
@@ -120,14 +120,14 @@ export function InviteSheet({ callId, meId, excludeIds, slotsLeft, onInvited, on
       {friends?.length === 0 && <p className="text-sm">Nenhum outro amigo para adicionar.</p>}
       <ul className="space-y-1">
         {friends?.map((p) => (
-          <li key={p.id} className="flex items-center gap-3 rounded-2xl bg-creme p-2">
+          <li key={p.id} className="flex items-center gap-3 rounded-2xl bg-fundo p-2">
             <Avatar name={p.display_name} color={p.avatar_color} size={40} />
             <span className="min-w-0 flex-1 truncate font-bold">{p.display_name}</span>
             <button type="button" disabled={remaining <= 0 || sent.includes(p.id)} onClick={() => invite(p)}
-              className="rounded-full bg-roxo px-4 py-2 text-sm font-bold text-white disabled:opacity-40">{sent.includes(p.id) ? "Convidado" : "Convidar"}</button>
+              className="rounded-full bg-marinho px-4 py-2 text-sm font-bold text-white disabled:opacity-40">{sent.includes(p.id) ? "Convidado" : "Convidar"}</button>
           </li>))}
       </ul>
-      {msg && <p role="alert" className="mt-3 text-sm font-semibold text-coral">{msg}</p>}
+      {msg && <p role="alert" className="mt-3 text-sm font-semibold text-perigo">{msg}</p>}
     </Sheet>
   );
 }

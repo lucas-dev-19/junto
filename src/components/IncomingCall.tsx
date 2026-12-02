@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import type { Profile } from "@/lib/types";
-import { Avatar, Button } from "./ui";
+import { Avatar, Button, COR_AVATAR_PADRAO } from "./ui";
 
 type Incoming = { id: string; name: string; color: string; invite: boolean };
 
@@ -16,7 +16,7 @@ export function IncomingCall({ me, onAccepted }: { me: Profile; onAccepted(id: s
         const row = p.new as { id: string; caller_id: string; status: string };
         if (row.status !== "ringing") return;
         const { data } = await supabase.from("profiles").select("display_name, avatar_color").eq("id", row.caller_id).single();
-        setCall({ id: row.id, name: data?.display_name ?? "Alguém", color: data?.avatar_color ?? "#8263DC", invite: false });
+        setCall({ id: row.id, name: data?.display_name ?? "Alguém", color: data?.avatar_color ?? COR_AVATAR_PADRAO, invite: false });
       })
       .on("postgres_changes", { event: "UPDATE", schema: "public", table: "calls", filter: `callee_id=eq.${me.id}` }, (p) => {
         const row = p.new as { id: string; status: string };
@@ -28,7 +28,7 @@ export function IncomingCall({ me, onAccepted }: { me: Profile; onAccepted(id: s
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "call_invites", filter: `user_id=eq.${me.id}` }, async (p) => {
         const row = p.new as { call_id: string; invited_by: string };
         const { data } = await supabase.from("profiles").select("display_name, avatar_color").eq("id", row.invited_by).single();
-        setCall({ id: row.call_id, name: data?.display_name ?? "Alguém", color: data?.avatar_color ?? "#8263DC", invite: true });
+        setCall({ id: row.call_id, name: data?.display_name ?? "Alguém", color: data?.avatar_color ?? COR_AVATAR_PADRAO, invite: true });
       })
       .subscribe();
     // Rede de segurança: se o Realtime perder o aviso (queda de conexão), uma consulta leve a cada 15 s (aba visível) acha a chamada tocando.
@@ -39,7 +39,7 @@ export function IncomingCall({ me, onAccepted }: { me: Profile; onAccepted(id: s
       const row = data?.[0];
       if (!row) return;
       const { data: p } = await supabase.from("profiles").select("display_name, avatar_color").eq("id", row.caller_id).single();
-      setCall((c) => c ?? { id: row.id, name: p?.display_name ?? "Alguém", color: p?.avatar_color ?? "#8263DC", invite: false });
+      setCall((c) => c ?? { id: row.id, name: p?.display_name ?? "Alguém", color: p?.avatar_color ?? COR_AVATAR_PADRAO, invite: false });
     }, 15_000);
     return () => { clearInterval(poll); supabase.removeChannel(ch); supabase.removeChannel(inv); };
   }, [supabase, me.id]);
@@ -65,11 +65,11 @@ export function IncomingCall({ me, onAccepted }: { me: Profile; onAccepted(id: s
     if (accept && !error) onAccepted(id);
   };
   return (
-    <div role="alertdialog" aria-label={call.invite ? "Convite para chamada" : "Chamada recebida"} className="fixed inset-x-4 top-4 z-50 mx-auto flex max-w-md items-center gap-3 rounded-3xl bg-tinta p-4 text-white shadow-xl">
+    <div role="alertdialog" aria-label={call.invite ? "Convite para chamada" : "Chamada recebida"} className="fixed inset-x-4 top-4 z-50 mx-auto flex max-w-md items-center gap-3 escuro rounded-3xl bg-tinta p-4 text-white shadow-xl">
       <span className="pulso rounded-full"><Avatar name={call.name} color={call.color} size={48} /></span>
       <div className="flex-1"><p className="font-extrabold">{call.name}</p><p className="text-sm text-white/70">{call.invite ? "te convidou para uma chamada" : "Chamada recebida"}</p></div>
       <Button variant="danger" onClick={() => answer(false)}>Recusar</Button>
-      <Button onClick={() => answer(true)}>{call.invite ? "Entrar" : "Atender"}</Button>
+      <Button variant="claro" onClick={() => answer(true)}>{call.invite ? "Entrar" : "Atender"}</Button>
     </div>
   );
 }

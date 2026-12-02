@@ -6,11 +6,12 @@ import type { Profile } from "@/lib/types";
 import { PHASE_LABEL, type CallPhase } from "@/lib/call-state";
 import { openTranslationSession, type TranslationSession } from "@/lib/realtime-translation";
 import { isLanguage } from "@/lib/languages";
-import { cameraErrorMessage, parseCameraSignal, VIDEO_CONSTRAINTS } from "@/lib/call-media";
+import { CAMERA_FIRST_FRAME_MS, CAMERA_LOST_MESSAGE, CAMERA_NO_FRAMES_MESSAGE, CAMERA_OPEN_ATTEMPTS, CAMERA_RETRY_DELAY_MS, cameraErrorMessage, isTransientCameraError, parseCameraSignal, VIDEO_CONSTRAINTS, waitFirstFrame } from "@/lib/call-media";
 import { createFlippedTrack } from "@/lib/flip-video";
 import { bestGrid, isSpeaking, MAX_CALL_PARTICIPANTS, shouldOffer, uiScale, videoBitrateFor } from "@/lib/call-room";
 import { CallTile, type PeerView } from "./CallTile";
 import { CallControls, InviteSheet, LanguageSheet } from "./CallControls";
+import { COR_AVATAR_PADRAO } from "./ui";
 
 type Props = { callId: string; conversationId: string; meId: string; isCaller: boolean; initialStatus: string; startWithVideo?: boolean; myLanguage: string; myName: string; initialPeers: Profile[] };
 const RING_TIMEOUT_MS = 45_000;
@@ -153,16 +154,16 @@ export function CallView({ callId, conversationId, meId, isCaller, initialStatus
       if (rts.size >= 2) groupMode = true;
       clearTimeout(aloneTimer);
       setPeers((cur) => ({ ...cur, [id]: {
-        id, name: prof?.display_name ?? "Participante", color: prof?.avatar_color ?? "#8263DC", language: lang, conn: "connecting",
-        video: null, camera: false, translation: "off", speaking: false, notice: null, caption: emptyCaption, captionAt: 0 } }));
+        id, name: prof?.display_name ?? "Participante", color: prof?.avatar_color ?? COR_AVATAR_PADRAO, language: lang, conn: "connecting",
+        video: null, camera: false, frames: false, translation: "off", speaking: false, notice: null, caption: emptyCaption, captionAt: 0 } }));
 
       pc.onicecandidate = (e) => { if (e.candidate) void send("ice", id, e.candidate.toJSON()); };
       pc.ontrack = (e) => {
         if (e.track.kind === "video") {
-          patch(id, { video: new MediaStream([e.track]), ...(e.track.muted ? {} : { camera: true }) });
-          // Reforço da sinalização "camera": se os quadros pararem ou voltarem, a tela acompanha.
-          e.track.onunmute = () => patch(id, { camera: true });
-          e.track.onmute = () => patch(id, { camera: false });
+          // "frames": a imagem está chegando de fato. A faixa remota nasce "muted" e só desmuta quando chega o primeiro quadro.
+          patch(id, { video: new MediaStream([e.track]), frames: !e.track.muted, ...(e.track.muted ? {} : { camera: true }) });
+          e.track.onunmute = () => patch(id, { camera: true, frames: true });
+          e.track.onmute = () => patch(id, { camera: false, frames: false });
           return;
         }
         rt.audioTrack = e.track;
@@ -205,16 +206,56 @@ export function CallView({ callId, conversationId, meId, isCaller, initialStatus
       setLocalVideo(track ? new MediaStream([track]) : null);
       rts.forEach((rt) => { void tuneVideo(rt); });
     };
-    const setCamera = async (on: boolean) => {
+    /**
+     * Abre a câmera e só devolve a faixa depois do primeiro quadro: algumas câmeras abrem e não entregam imagem
+     * (presas por outro app, driver travado). Sem isso, o outro lado via só o avatar e ninguém sabia por quê.
+     */
+    const openCamera = async (): Promise<MediaStreamTrack | null> => {
+      let lastError: unknown = null;
+      for (let attempt = 0; attempt < CAMERA_OPEN_ATTEMPTS; attempt++) {
+        // Erro passageiro (câmera ocupada por um instante, driver acordando): espera um pouco e tenta de novo,
+        // da segunda vez com pedido mais simples (algumas câmeras recusam resolução e quadros por segundo).
+        if (attempt > 0) await new Promise((r) => setTimeout(r, CAMERA_RETRY_DELAY_MS * attempt));
+        if (cancelled || finished) return null;
+        let stream: MediaStream;
+        try { stream = await navigator.mediaDevices.getUserMedia({ video: attempt === 0 ? VIDEO_CONSTRAINTS : true }); }
+        catch (e) { lastError = e; if (!isTransientCameraError(e)) break; continue; }
+        const track = stream.getVideoTracks()[0];
+        if (cancelled || finished) { stream.getTracks().forEach((t) => t.stop()); return null; }
+        if (track && await waitFirstFrame(track, CAMERA_FIRST_FRAME_MS)) return track;
+        stream.getTracks().forEach((t) => t.stop());
+        lastError = null; // abriu, mas não entregou imagem
+        if (cancelled || finished) return null;
+      }
+      setCameraError(lastError ? cameraErrorMessage(lastError) : CAMERA_NO_FRAMES_MESSAGE);
+      return null;
+    };
+    // Uma operação de câmera por vez: clicar no botão enquanto a câmera ainda abre não cria duas capturas.
+    let cameraOp: Promise<void> = Promise.resolve();
+    const queueCamera = (op: () => Promise<void>) => (cameraOp = cameraOp.then(op, op));
+    const useTrack = (track: MediaStreamTrack, recovered: boolean) => {
+      // Câmera caiu no meio da chamada (desconectada, tomada por outro app): reabre uma vez; se cair de novo, desliga e avisa.
+      track.onended = () => {
+        if (camSource !== track) return;
+        if (recovered) { void queueCamera(() => applyCamera(false)).then(() => setCameraError(CAMERA_LOST_MESSAGE)); return; }
+        void queueCamera(async () => {
+          if (camSource !== track || finished) return;
+          camSource = null;
+          const again = await openCamera();
+          if (again && !finished && !cancelled) { useTrack(again, true); setCameraError(null); }
+          await publishVideo();
+          announceCamera();
+        });
+      };
+      camSource = track;
+    };
+    const applyCamera = async (on: boolean) => {
       if (finished || on === !!camSource) return;
       if (on) {
-        let stream: MediaStream;
-        try { stream = await navigator.mediaDevices.getUserMedia({ video: VIDEO_CONSTRAINTS }); }
-        catch (e) { setCameraError(cameraErrorMessage(e)); return; }
-        if (cancelled || finished) { stream.getTracks().forEach((t) => t.stop()); return; }
-        const track = stream.getVideoTracks()[0];
-        track.onended = () => { if (camSource === track) void setCamera(false); }; // câmera desconectada
-        camSource = track;
+        const track = await openCamera();
+        if (!track) return;
+        if (cancelled || finished) { track.stop(); return; }
+        useTrack(track, false);
         setCameraError(null);
       } else {
         camSource?.stop(); camSource = null;
@@ -222,6 +263,7 @@ export function CallView({ callId, conversationId, meId, isCaller, initialStatus
       await publishVideo();
       announceCamera();
     };
+    const setCamera = (on: boolean) => queueCamera(() => applyCamera(on));
 
     const cleanup = () => {
       clearTimeout(aloneTimer);
@@ -370,10 +412,10 @@ export function CallView({ callId, conversationId, meId, isCaller, initialStatus
   // Quem já está na chamada; antes da primeira conexão, mostra também quem foi chamado (quadro aguardando).
   const remote: PeerView[] = Object.values(peers);
   if (!everConnected) for (const p of initialPeers) if (!peers[p.id]) remote.push({
-    id: p.id, name: p.display_name, color: p.avatar_color, language: p.primary_language, conn: "waiting", video: null, camera: false,
+    id: p.id, name: p.display_name, color: p.avatar_color, language: p.primary_language, conn: "waiting", video: null, camera: false, frames: false,
     translation: "off", speaking: false, notice: null, caption: emptyCaption, captionAt: 0 });
   const group = remote.length >= 2;
-  const self: PeerView = { id: meId, name: myName, color: "#8263DC", language: myLang, conn: "connected", video: localVideo, camera: !!localVideo, translation: "off", speaking: false, notice: null, caption: emptyCaption, captionAt: 0 };
+  const self: PeerView = { id: meId, name: myName, color: COR_AVATAR_PADRAO, language: myLang, conn: "connected", video: localVideo, camera: !!localVideo, frames: !!localVideo, translation: "off", speaking: false, notice: null, caption: emptyCaption, captionAt: 0 };
   const total = group ? remote.length + 1 : 1;
   const grid = bestGrid(total, stage.w, stage.h);
   const cellW = stage.w / (group ? grid.cols : 1), cellH = stage.h / (group ? grid.rows : 1);
@@ -388,7 +430,7 @@ export function CallView({ callId, conversationId, meId, isCaller, initialStatus
   const slotsLeft = Math.max(0, MAX_CALL_PARTICIPANTS - (Object.keys(peers).length + 1) - invitedCount);
 
   return (
-    <div className="relative flex flex-1 flex-col overflow-hidden bg-tinta text-white" style={{ fontSize: `${16 * u}px` }}>
+    <div className="escuro relative flex flex-1 flex-col overflow-hidden bg-tinta text-white" style={{ fontSize: `${16 * u}px` }}>
       <div ref={stageRef} className="relative min-h-0 flex-1">
         {stage.w > 0 && (group ? (
           <div className="absolute inset-0 grid gap-[0.4em] p-[0.4em]" style={{ gridTemplateColumns: `repeat(${grid.cols}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${grid.rows}, minmax(0, 1fr))` }}>
@@ -406,7 +448,7 @@ export function CallView({ callId, conversationId, meId, isCaller, initialStatus
           </>
         ))}
         <p role="status" className="pointer-events-none absolute left-1/2 top-[0.7em] z-20 -translate-x-1/2 rounded-full bg-black/45 px-[0.9em] py-[0.25em] text-[0.8em] font-semibold backdrop-blur">{PHASE_LABEL[phase]}</p>
-        {(error || cameraError) && <p role="alert" className="absolute inset-x-0 top-[2.6em] z-20 mx-auto w-fit max-w-[80%] rounded-full bg-black/60 px-[1em] py-[0.3em] text-center text-[0.8em] font-semibold text-amarelo">{error ?? cameraError}</p>}
+        {(error || cameraError) && <p role="alert" className="absolute inset-x-0 top-[2.6em] z-20 mx-auto w-fit max-w-[80%] rounded-full bg-perigo px-[1em] py-[0.3em] text-center text-[0.8em] font-semibold text-white">{error ?? cameraError}</p>}
 
         {live ? (
           <CallControls muted={muted} cameraOn={!!localVideo} cameraBusy={cameraBusy} captionsOn={captionsOn} flip={flip} language={myLang}
@@ -415,7 +457,7 @@ export function CallView({ callId, conversationId, meId, isCaller, initialStatus
             onCamera={async () => { setCameraBusy(true); try { await api.current.setCamera(!localVideo); } finally { setCameraBusy(false); } }}
             onFlip={toggleFlip} onCaptions={() => setCaptionsOn((c) => !c)} onLanguage={() => setPanel("lang")} onInvite={() => setPanel("invite")} onHangup={() => api.current.hangup()} />
         ) : (
-          <div className="absolute inset-x-0 bottom-[3em] z-30 flex justify-center"><Link href={`/c/${conversationId}`} className="rounded-full bg-roxo px-[1.5em] py-[0.8em] font-bold">Voltar à conversa</Link></div>
+          <div className="absolute inset-x-0 bottom-[3em] z-30 flex justify-center"><Link href={`/c/${conversationId}`} className="rounded-full bg-salvia px-[1.5em] py-[0.8em] font-bold text-tinta">Voltar à conversa</Link></div>
         )}
         {live && panel === "lang" && <LanguageSheet current={myLang} onPick={(c) => { setMyLang(c); setPanel(null); }} onClose={() => setPanel(null)} />}
         {live && panel === "invite" && <InviteSheet callId={callId} meId={meId} slotsLeft={slotsLeft}

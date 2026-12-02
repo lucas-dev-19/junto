@@ -1,21 +1,25 @@
 @import "tailwindcss";
 @import "@fontsource-variable/manrope";
 
+/* Tema do Junto: verde-sálvia com azul-marinho. "perigo" é a única cor fora da dupla: só para erro e ação destrutiva. */
 @theme {
-  --color-roxo: #8263DC;
-  --color-roxo-escuro: #5f43b8;
-  --color-roxo-claro: #ece6fb;
-  --color-coral: #FF866C;
-  --color-coral-claro: #ffe7e1;
-  --color-amarelo: #F5BC64;
-  --color-creme: #FFF9F5;
-  --color-tinta: #30283C;
-  --color-tinta-suave: #6d6479;
+  --color-marinho: #1F3A5F;
+  --color-marinho-escuro: #152A47;
+  --color-marinho-claro: #E4EBF4;
+  --color-salvia: #9CB59A;
+  --color-salvia-escura: #4A6B4F;
+  --color-salvia-clara: #E5EDE1;
+  --color-fundo: #F5F8F3;
+  --color-tinta: #132238;
+  --color-tinta-suave: #4F5D6E;
+  --color-perigo: #B3413A;
   --font-sans: "Manrope Variable", ui-sans-serif, system-ui, sans-serif;
 }
 html, body { height: 100%; }
-body { background: var(--color-creme); color: var(--color-tinta); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
-:focus-visible { outline: 3px solid var(--color-roxo); outline-offset: 2px; border-radius: 8px; }
+body { background: var(--color-fundo); color: var(--color-tinta); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
+:focus-visible { outline: 3px solid var(--color-marinho); outline-offset: 2px; border-radius: 8px; }
+/* Em fundo escuro (chamada, chamada recebida, painel do login), o foco em marinho sumiria. */
+.escuro :focus-visible { outline-color: var(--color-salvia); }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 @keyframes pulso { 0%,100% { transform: scale(1); opacity: 1 } 50% { transform: scale(1.35); opacity: .55 } }
 .pulso { animation: pulso 1.4s ease-in-out infinite; }

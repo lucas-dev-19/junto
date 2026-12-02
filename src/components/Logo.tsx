@@ -1,21 +1,30 @@
-export function LogoMark({ size = 36 }: { size?: number }) {
-  // Dois balões de conversa que se encontram; a interseção vira amarelo.
+"use client";
+import { useId } from "react";
+
+const BALAO_A = "M4 8a6 6 0 0 1 6-6h16a6 6 0 0 1 6 6v12a6 6 0 0 1-6 6H16l-7 6v-6a6 6 0 0 1-5-6z";
+const BALAO_B = "M44 28a6 6 0 0 0-6-6H22a6 6 0 0 0-6 6v12a6 6 0 0 0 6 6h10l7 6v-6a6 6 0 0 0 5-6z";
+
+/** Tom "claro" para fundo claro; tom "escuro" para fundo marinho ou tinta. */
+type Tom = "claro" | "escuro";
+
+export function LogoMark({ size = 36, tom = "claro" }: { size?: number; tom?: Tom }) {
+  // Dois balões de conversa que se encontram: marinho e sálvia; a interseção vira sálvia-escura.
+  const clip = `jb-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" role="img" aria-label="Junto">
-      <defs>
-        <clipPath id="jb-a"><path d="M4 8a6 6 0 0 1 6-6h16a6 6 0 0 1 6 6v12a6 6 0 0 1-6 6H16l-7 6v-6a6 6 0 0 1-5-6z" /></clipPath>
-      </defs>
-      <path d="M4 8a6 6 0 0 1 6-6h16a6 6 0 0 1 6 6v12a6 6 0 0 1-6 6H16l-7 6v-6a6 6 0 0 1-5-6z" fill="#8263DC" />
-      <path d="M44 28a6 6 0 0 0-6-6H22a6 6 0 0 0-6 6v12a6 6 0 0 0 6 6h10l7 6v-6a6 6 0 0 0 5-6z" fill="#FF866C" transform="translate(0 -4)" />
-      <g clipPath="url(#jb-a)"><path d="M44 28a6 6 0 0 0-6-6H22a6 6 0 0 0-6 6v12a6 6 0 0 0 6 6h10l7 6v-6a6 6 0 0 0 5-6z" fill="#F5BC64" transform="translate(0 -4)" /></g>
+      <defs><clipPath id={clip}><path d={BALAO_A} /></clipPath></defs>
+      <path d={BALAO_A} fill={tom === "escuro" ? "#F5F8F3" : "#1F3A5F"} />
+      <path d={BALAO_B} fill="#9CB59A" transform="translate(0 -4)" />
+      <g clipPath={`url(#${clip})`}><path d={BALAO_B} fill="#4A6B4F" transform="translate(0 -4)" /></g>
     </svg>
   );
 }
-export function Logo({ size = 36 }: { size?: number }) {
+
+export function Logo({ size = 36, tom = "claro" }: { size?: number; tom?: Tom }) {
   return (
     <span className="inline-flex items-center gap-2">
-      <LogoMark size={size} />
-      <span className="text-2xl font-extrabold tracking-tight text-roxo">junto</span>
+      <LogoMark size={size} tom={tom} />
+      <span className={`text-2xl font-extrabold tracking-tight ${tom === "escuro" ? "text-white" : "text-marinho"}`}>junto</span>
     </span>
   );
 }

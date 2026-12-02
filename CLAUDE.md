@@ -131,11 +131,14 @@ Na dúvida se algo custa, pergunte antes de fazer.
 - Não defina `temperature` nos modelos Gemini 3: o Google recomenda o padrão.
 - Erros viram um `TranslationErrorReason` e uma mensagem simples de `src/lib/translation/errors.ts`. Nunca mostre detalhe técnico ao usuário.
 - O modelo de voz transmite sem parar e não envia fim de turno. As legendas fecham por frase.
+- Nunca acelere a voz traduzida (`playbackRate`): isso deixa a voz aguda e estraga o timbre parecido com o de quem falou, que o próprio modelo tenta manter. Para o atraso não crescer, corte pausas (`trimSilence`).
+- Clonar a voz de verdade (voz replicada do Google) exige projeto pago no Gemini: só com a aprovação do Lucas (regra do dinheiro).
 - Para conferir a chave e os modelos reais, use `npm run testar:gemini`. Ele gasta um pouco da cota gratuita.
 
 ## 9. Código e qualidade
 
 - Faça mudanças pequenas e focadas. Não recrie o projeto, não mude o design sem necessidade e não remova funcionalidades.
+- Cores: verde-sálvia com azul-marinho, tokens em `src/app/globals.css` (`marinho`, `salvia`, `fundo`, `tinta`). `perigo` é a única cor fora da dupla e serve só para erro e ação destrutiva. Sálvia nunca vira cor de texto sobre fundo claro (contraste baixo).
 - Não instale dependência sem necessidade.
 - Atualize a documentação quando mudar o comportamento:
   - `README.md` para visão geral e como rodar;
