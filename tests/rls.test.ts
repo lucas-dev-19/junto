@@ -426,3 +426,49 @@ describe("foto de perfil (0010)", () => {
     await db.exec(readFileSync(join(__dirname, "../supabase/migrations/0010.sql"), "utf8")); // idempotente
   });
 });
+
+describe("LGPD (0011)", () => {
+  const NOVA = "00000000-0000-0000-0000-0000000000f1";
+  it("o cadastro registra o aceite e a maioridade quando a pessoa marcou", async () => {
+    await db.exec(`insert into auth.users (id, email, raw_user_meta_data) values ('${NOVA}', 'nova@x.com',
+      '{"username":"nova","display_name":"Nova","primary_language":"pt","privacidade_versao":"2026-12-02","maior_de_idade":"true"}')`);
+    const r = await db.query<{ privacidade_versao: string; maior_de_idade: boolean; aceita: boolean }>(
+      `select privacidade_versao, maior_de_idade, privacidade_aceita_em is not null as aceita from profiles where id = '${NOVA}'`);
+    expect(r.rows[0]).toEqual({ privacidade_versao: "2026-12-02", maior_de_idade: true, aceita: true });
+    const antigo = await db.query<{ privacidade_versao: string | null }>(`select privacidade_versao from profiles where id = '${EVA}'`);
+    expect(antigo.rows[0].privacidade_versao).toBeNull();
+  });
+
+  it("o app não grava o aceite direto; só pela função, com versão válida", async () => {
+    await expect(as(EVA, () => db.query(`update profiles set privacidade_versao = '2026-12-02', maior_de_idade = true where id = '${EVA}'`))).rejects.toThrow(/coluna_bloqueada/);
+    await expect(as(EVA, () => db.query(`select aceitar_privacidade('qualquer')`))).rejects.toThrow(/versao_invalida/);
+    await as(EVA, () => db.query(`select aceitar_privacidade('2026-12-02')`));
+    const r = await db.query<{ privacidade_versao: string; maior_de_idade: boolean }>(`select privacidade_versao, maior_de_idade from profiles where id = '${EVA}'`);
+    expect(r.rows[0]).toEqual({ privacidade_versao: "2026-12-02", maior_de_idade: true });
+    await expect(as(null, () => db.query(`select aceitar_privacidade('2026-12-02')`))).rejects.toThrow();
+  });
+
+  it("pedidos de privacidade: cada um cria e vê só os próprios, até 5 por dia", async () => {
+    await as(LUCAS, () => db.query(`insert into privacidade_pedidos (tipo, mensagem) values ('duvida', 'Quais dados vocês guardam?')`));
+    await expect(as(LUCAS, () => db.query(`insert into privacidade_pedidos (user_id, tipo, mensagem) values ('${MARIA}', 'outro', 'x')`))).rejects.toThrow();
+    await expect(as(LUCAS, () => db.query(`insert into privacidade_pedidos (tipo, mensagem, status) values ('outro', 'x', 'respondido')`))).rejects.toThrow();
+    const dela = await as(MARIA, () => db.query(`select * from privacidade_pedidos`)) as { rows: unknown[] };
+    expect(dela.rows).toHaveLength(0);
+    for (let i = 0; i < 4; i++) await as(LUCAS, () => db.query(`insert into privacidade_pedidos (tipo, mensagem) values ('outro', 'pedido ${i}')`));
+    await expect(as(LUCAS, () => db.query(`insert into privacidade_pedidos (tipo, mensagem) values ('outro', 'sexto')`))).rejects.toThrow();
+    const meus = await as(LUCAS, () => db.query(`select * from privacidade_pedidos`)) as { rows: unknown[] };
+    expect(meus.rows).toHaveLength(5);
+  });
+
+  it("excluir a conta apaga perfil, mensagens, amizades e pedidos em cascata", async () => {
+    const conta = async () => (await db.query<{ n: number }>(`select
+      (select count(*) from profiles where id = '${LUCAS}') + (select count(*) from messages where sender_id = '${LUCAS}')
+      + (select count(*) from friendships where '${LUCAS}' in (requester_id, addressee_id))
+      + (select count(*) from privacidade_pedidos where user_id = '${LUCAS}')
+      + (select count(*) from conversation_members where user_id = '${LUCAS}') as n`)).rows[0].n;
+    expect(Number(await conta())).toBeGreaterThan(5);
+    await db.exec(`delete from auth.users where id = '${LUCAS}'`); // o mesmo que auth.admin.deleteUser faz
+    expect(Number(await conta())).toBe(0);
+    await db.exec(readFileSync(join(__dirname, "../supabase/migrations/0011.sql"), "utf8")); // idempotente
+  });
+});

@@ -551,3 +551,43 @@ describe("modo escuro", () => {
     expect([...claro].filter((t) => !escuro.has(t))).toEqual([]);
   });
 });
+
+describe("LGPD", () => {
+  const ler = async (p: string) => (await import("node:fs")).readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
+  it("versão da política: formato de data aceito pelo banco e aceite antigo pede de novo", async () => {
+    const { VERSAO_PRIVACIDADE, precisaAceitar } = await import("../src/lib/privacidade");
+    expect(VERSAO_PRIVACIDADE).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(precisaAceitar(VERSAO_PRIVACIDADE)).toBe(false);
+    expect(precisaAceitar(null)).toBe(true);
+    expect(precisaAceitar("2020-01-01")).toBe(true);
+  });
+  it("excluir conta exige a palavra de confirmação e pedido do próprio site", async () => {
+    const { confirmacaoValida, mesmaOrigem } = await import("../src/lib/privacidade");
+    expect(confirmacaoValida(" excluir ")).toBe(true);
+    expect(confirmacaoValida("sim")).toBe(false);
+    expect(confirmacaoValida(undefined)).toBe(false);
+    expect(mesmaOrigem("https://junto-omega.vercel.app", "junto-omega.vercel.app")).toBe(true);
+    expect(mesmaOrigem("https://mal.example", "junto-omega.vercel.app")).toBe(false);
+    expect(mesmaOrigem("lixo", "junto-omega.vercel.app")).toBe(false);
+    expect(mesmaOrigem(null, "junto-omega.vercel.app")).toBe(true);
+  });
+  it("tipos de pedido batem com a constraint do banco", async () => {
+    const { TIPOS_PEDIDO } = await import("../src/lib/privacidade");
+    const sql = await ler("supabase/migrations/0011.sql");
+    for (const t of TIPOS_PEDIDO) expect(sql).toContain(`'${t.valor}'`);
+  });
+  it("política pública, aceite obrigatório no app e no cadastro", async () => {
+    expect(await ler("src/middleware.ts")).toMatch(/PUBLIC = \[[^\]]*"\/privacidade"/);
+    const layout = await ler("src/app/(app)/layout.tsx");
+    expect(layout).toContain('if (precisaAceitar(me.privacidade_versao)) redirect("/privacidade/aceitar")');
+    const cadastro = await ler("src/app/cadastro/page.tsx");
+    expect(cadastro).toContain("privacidade_versao: VERSAO_PRIVACIDADE");
+    expect(cadastro).toContain("if (!aceite.politica || !aceite.idade)");
+    // Consentimento sem caixa pré-marcada.
+    expect(await ler("src/components/CaixasDeAceite.tsx")).not.toMatch(/defaultChecked|checked=\{true\}/);
+  });
+  it("a política cita todo provedor que recebe dados e a transferência internacional", async () => {
+    const p = await ler("src/app/privacidade/page.tsx");
+    for (const prov of ["Supabase", "Vercel", "Google Gemini", "Cloudflare", "Estados Unidos", "art. 33", "ANPD", "18 anos"]) expect(p).toContain(prov);
+  });
+});

@@ -1,7 +1,8 @@
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-const PUBLIC = ["/login", "/cadastro", "/recuperar", "/auth/callback"];
+// /privacidade (e /privacidade/aceitar) abre sem login: a política precisa ser lida antes do cadastro. A tela de aceite confere o login sozinha.
+const PUBLIC = ["/login", "/cadastro", "/recuperar", "/auth/callback", "/privacidade"];
 // Prévias de desenvolvimento (/dev/...) só existem fora da produção; a própria página também recusa em produção.
 const PUBLICO_EM_DESENVOLVIMENTO = process.env.NODE_ENV === "production" ? [] : ["/dev/"];
 

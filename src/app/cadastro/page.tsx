@@ -6,10 +6,13 @@ import { signupSchema } from "@/lib/validation";
 import { LANGUAGES } from "@/lib/languages";
 import { AuthShell } from "@/components/AuthShell";
 import { Button, Field } from "@/components/ui";
+import { CaixasDeAceite } from "@/components/CaixasDeAceite";
+import { VERSAO_PRIVACIDADE } from "@/lib/privacidade";
 
 export default function SignupPage() {
   const [f, setF] = useState({ email: "", password: "", username: "", display_name: "", primary_language: "pt" });
   const [error, setError] = useState<string | null>(null);
+  const [aceite, setAceite] = useState({ politica: false, idade: false });
   const [sent, setSent] = useState(false); const [busy, setBusy] = useState(false);
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
 
@@ -17,9 +20,10 @@ export default function SignupPage() {
     e.preventDefault(); setError(null);
     const parsed = signupSchema.safeParse(f);
     if (!parsed.success) return setError(parsed.error.issues[0].message);
+    if (!aceite.politica || !aceite.idade) return setError("Para criar a conta, aceite a Política de Privacidade e confirme que tem 18 anos ou mais.");
     setBusy(true);
     const { email, password, ...meta } = parsed.data;
-    const { data, error } = await createClient().auth.signUp({ email, password, options: { data: meta, emailRedirectTo: `${location.origin}/auth/callback` } });
+    const { data, error } = await createClient().auth.signUp({ email, password, options: { data: { ...meta, privacidade_versao: VERSAO_PRIVACIDADE, maior_de_idade: "true" }, emailRedirectTo: `${location.origin}/auth/callback` } });
     setBusy(false);
     if (error) return setError(error.message.includes("registered") ? "Este e-mail já tem conta." : "Não foi possível criar a conta. Tente de novo.");
     if (data.session) { location.href = "/"; return; }
@@ -38,6 +42,7 @@ export default function SignupPage() {
             {LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.native}</option>)}
           </select>
         </label>
+        <CaixasDeAceite valor={aceite} onChange={setAceite} />
         {error && <p role="alert" className="text-sm font-semibold text-perigo">{error}</p>}
         <Button type="submit" disabled={busy} className="w-full">{busy ? "Criando…" : "Criar conta"}</Button>
         <p className="text-sm">Já tem conta? <Link className="font-semibold text-realce" href="/login">Entrar</Link></p>
