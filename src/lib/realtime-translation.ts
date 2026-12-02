@@ -3,7 +3,7 @@ import type { LiveConnectConfig, LiveServerMessage, Session } from "@google/gena
 import type { TranslationState } from "./call-state";
 import { isTranslationErrorReason, translationErrorMessage, type TranslationErrorReason } from "./translation/errors";
 import {
-  base64ToPcm16, catchUpRate, CaptionAccumulator, classifyLiveClose, int16ToBase64, LIVE_INPUT_RATE, LIVE_OUTPUT_RATE, parsePcmRate, Pcm16Downsampler, pcm16ToFloat32,
+  base64ToPcm16, CaptionAccumulator, classifyLiveClose, int16ToBase64, LIVE_INPUT_RATE, LIVE_OUTPUT_RATE, parsePcmRate, Pcm16Downsampler, pcm16ToFloat32, silenceTrimFor, trimSilence,
 } from "./gemini/live-audio";
 
 export type TranslationSession = { close(): void };
@@ -153,17 +153,20 @@ export async function openTranslationSession(opts: {
     if (!ctx) return;
     const pcm = base64ToPcm16(b64);
     if (!pcm.length) return;
-    const buf = ctx.createBuffer(1, pcm.length, parsePcmRate(mime, LIVE_OUTPUT_RATE));
-    buf.copyToChannel(pcm16ToFloat32(pcm), 0);
+    const sampleRate = parsePcmRate(mime, LIVE_OUTPUT_RATE);
+    let samples = pcm16ToFloat32(pcm);
+    // Atraso acumulado: corta pausas em vez de acelerar (acelerar deixaria a voz aguda, de "esquilo").
+    const trim = silenceTrimFor(playhead - ctx.currentTime);
+    if (trim) samples = trimSilence(samples, sampleRate, trim);
+    if (!samples.length) return;
+    const buf = ctx.createBuffer(1, samples.length, sampleRate);
+    buf.copyToChannel(samples, 0);
     const src = ctx.createBufferSource();
     src.buffer = buf;
     src.connect(out);
     const at = Math.max(ctx.currentTime + 0.02, playhead);
-    // Se o tradutor entregou áudio mais rápido que o tempo real, acelera um pouco para não acumular atraso.
-    const rate = catchUpRate(at - ctx.currentTime);
-    src.playbackRate.value = rate;
     src.start(at);
-    playhead = at + buf.duration / rate;
+    playhead = at + buf.duration;
     playing.add(src);
     src.onended = () => playing.delete(src);
   };
