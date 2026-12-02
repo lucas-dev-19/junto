@@ -15,8 +15,8 @@ export default async function Pedidos({ searchParams }: { searchParams: Promise<
         <Painel titulo="Novo pedido" icone="pedidos">
           <FormPedido funcionarios={funcionarios} para={para} />
           <p className="mt-3 text-xs leading-relaxed text-[var(--r-texto-suave)]">
-            Nesta fase os funcionários respondem com o conhecimento do modelo: ainda não leem o repositório nem executam comandos.
-            Todos usam o motor Gemini, que responde na hora. Pedidos que ficarem na fila são retomados sozinhos.
+            Todos os funcionários leem o código inteiro do Junto (branch da semana) antes de responder, e os arquivos lidos ficam no Livro.
+            Ainda não executam comandos nem alteram arquivos: propõem o código exato. Pedidos parados na fila são retomados sozinhos.
           </p>
         </Painel>
         <section>

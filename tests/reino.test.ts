@@ -92,7 +92,8 @@ describe("Reino: dados", () => {
     const s = instrucaoDoFuncionario({ nome: "Sibila", cargo: { slug: "p", nome: "Pesquisador", tipo: "pesquisador", descricao: "Investiga." }, personalidade: "Curiosa.", especialidades: ["APIs"], instrucoes: "Cite fontes.", descricao: "" });
     expect(s).toContain("Você é Sibila, Pesquisador do Reino do Junto");
     expect(s).toContain("Cite fontes.");
-    expect(s).toContain("não invente");
+    expect(s).toContain("Não invente");
+    expect(s).toContain("ler TODO o código");
   });
 });
 
@@ -107,5 +108,23 @@ describe("Reino: calendário e tempo", () => {
     expect(ha("2026-12-01T11:57:00Z", agora)).toBe("há 3 min");
     expect(ha("2026-12-01T09:00:00Z", agora)).toBe("há 3 h");
     expect(ha("2026-11-29T12:00:00Z", agora)).toBe("há 2 dias");
+  });
+});
+
+describe("Reino: acesso ao código", () => {
+  it("só aceita caminhos relativos dentro do repositório", async () => {
+    const { caminhoValido } = await import("@/lib/reino/repositorio");
+    expect(caminhoValido("src/components/CallView.tsx")).toBe(true);
+    expect(caminhoValido("src/app/(app)/c/[id]/page.tsx")).toBe(true);
+    for (const ruim of ["../.env.local", "/etc/passwd", "src/../../x", "", "a\nb"]) expect(caminhoValido(ruim)).toBe(false);
+  });
+  it("todo funcionário tem as três ferramentas de leitura", async () => {
+    const { FERRAMENTAS } = await import("@/lib/reino/motor");
+    expect(FERRAMENTAS.map((f) => f.name)).toEqual(["listar_arquivos", "ler_arquivo", "buscar_no_codigo"]);
+  });
+  it("separa blocos de código das respostas", async () => {
+    const { separarBlocos } = await import("@/lib/reino/formato");
+    const b = separarBlocos("Veja:\n```ts\nconst a = 1;\n```\nFim");
+    expect(b).toEqual([{ codigo: false, linhas: ["Veja:"] }, { codigo: true, linhas: ["const a = 1;"] }, { codigo: false, linhas: ["Fim"] }]);
   });
 });

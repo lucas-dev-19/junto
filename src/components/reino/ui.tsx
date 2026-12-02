@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { separarBlocos } from "@/lib/reino/formato";
 
 export function Painel({ titulo, icone, children, className = "", acao }: { titulo?: string; icone?: NomeIcone; children: ReactNode; className?: string; acao?: ReactNode }) {
   return (
@@ -118,7 +119,18 @@ function trechos(linha: string, chave: string): ReactNode[] {
 export function TextoFormatado({ texto }: { texto: string }) {
   return (
     <div className="space-y-1.5 leading-relaxed">
-      {texto.split("\n").map((l, i) => {
+      {separarBlocos(texto).map((b, k) => b.codigo ? (
+        <pre key={`c${k}`} className="reino-rolagem overflow-x-auto rounded border border-[var(--r-borda)] bg-[#020503] p-2 font-mono text-xs leading-snug text-[var(--r-verde-suave)]">{b.linhas.join("\n")}</pre>
+      ) : <LinhasFormatadas key={`t${k}`} linhas={b.linhas} />)}
+    </div>
+  );
+}
+
+
+function LinhasFormatadas({ linhas }: { linhas: string[] }) {
+  return (
+    <>
+      {linhas.map((l, i) => {
         const t = l.trimEnd();
         if (!t.trim()) return <div key={i} className="h-1" />;
         const titulo = /^#{1,4}\s+(.*)/.exec(t);
@@ -134,6 +146,6 @@ export function TextoFormatado({ texto }: { texto: string }) {
         }
         return <p key={i}>{trechos(t, `p${i}`)}</p>;
       })}
-    </div>
+    </>
   );
 }
