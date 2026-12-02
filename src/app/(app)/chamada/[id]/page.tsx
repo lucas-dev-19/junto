@@ -15,10 +15,10 @@ export default async function CallPage({ params, searchParams }: { params: Promi
   // Quem foi convidado depois (chamada em grupo) também vê quem iniciou a chamada.
   const others = [call.caller_id, call.callee_id].filter((p) => p !== user.id);
   const [{ data: peers }, { data: me }] = await Promise.all([
-    supabase.from("profiles").select("id, username, display_name, primary_language, avatar_color").in("id", others),
-    supabase.from("profiles").select("display_name, primary_language").eq("id", user.id).single(),
+    supabase.from("profiles").select("id, username, display_name, primary_language, avatar_color, avatar_path").in("id", others),
+    supabase.from("profiles").select("display_name, primary_language, avatar_color, avatar_path").eq("id", user.id).single(),
   ]);
   if (!peers?.length || !me) notFound();
   return <CallView callId={call.id} conversationId={call.conversation_id} meId={user.id} isCaller={call.caller_id === user.id}
-    initialStatus={call.status} startWithVideo={video === "1"} myLanguage={me.primary_language} myName={me.display_name} initialPeers={peers as Profile[]} />;
+    initialStatus={call.status} startWithVideo={video === "1"} myLanguage={me.primary_language} myName={me.display_name} myColor={me.avatar_color} myPhoto={me.avatar_path} initialPeers={peers as Profile[]} />;
 }

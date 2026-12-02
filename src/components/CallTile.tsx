@@ -7,7 +7,7 @@ import { Avatar } from "./ui";
 
 /** Estado de uma pessoa da chamada, como a tela precisa. */
 export type PeerView = {
-  id: string; name: string; color: string; language: string;
+  id: string; name: string; color: string; photo: string | null; language: string;
   conn: "waiting" | "connecting" | "connected" | "lost";
   /** camera: a pessoa ligou a câmera. frames: a imagem está chegando de fato. */
   video: MediaStream | null; camera: boolean; frames: boolean;
@@ -47,13 +47,13 @@ export function CallTile({ view, self = false, myLanguage, captionsOn, avatarPx,
       {!showVideo && (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-[0.6em]">
           <span className={view.conn === "waiting" || view.conn === "connecting" || waitingImage ? "pulso rounded-full" : "rounded-full"}>
-            <Avatar name={self ? "Você" : view.name} color={view.color} size={avatarPx} />
+            <Avatar name={self ? "Você" : view.name} color={view.color} photo={view.photo} size={avatarPx} />
           </span>
           {waitingImage && <p className="text-[0.8em] font-semibold text-white/80">Ligando a câmera…</p>}
         </div>
       )}
       {view.speaking && !self && (
-        <p className="absolute left-[0.8em] top-[0.8em] rounded-full bg-salvia px-[0.8em] py-[0.25em] text-[0.8em] font-extrabold text-tinta shadow">
+        <p className="absolute left-[0.8em] top-[0.8em] rounded-full bg-salvia px-[0.8em] py-[0.25em] text-[0.8em] font-extrabold text-noite shadow">
           Falando em {languageName(view.language)}
         </p>
       )}

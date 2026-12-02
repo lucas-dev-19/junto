@@ -13,7 +13,7 @@ import { CallTile, type PeerView } from "./CallTile";
 import { CallControls, InviteSheet, LanguageSheet } from "./CallControls";
 import { COR_AVATAR_PADRAO } from "./ui";
 
-type Props = { callId: string; conversationId: string; meId: string; isCaller: boolean; initialStatus: string; startWithVideo?: boolean; myLanguage: string; myName: string; initialPeers: Profile[] };
+type Props = { callId: string; conversationId: string; meId: string; isCaller: boolean; initialStatus: string; startWithVideo?: boolean; myLanguage: string; myName: string; myColor?: string | null; myPhoto?: string | null; initialPeers: Profile[] };
 const RING_TIMEOUT_MS = 45_000;
 const ALONE_TIMEOUT_MS = 8_000;
 
@@ -29,7 +29,7 @@ type RoomApi = { setCamera(on: boolean): Promise<void>; flipChanged(): void; lan
 const emptyCaption = { final: [] as string[], partial: "", source: "" };
 const CAPTION_TTL_MS = 8_000;
 
-export function CallView({ callId, conversationId, meId, isCaller, initialStatus, startWithVideo = false, myLanguage, myName, initialPeers }: Props) {
+export function CallView({ callId, conversationId, meId, isCaller, initialStatus, startWithVideo = false, myLanguage, myName, myColor, myPhoto, initialPeers }: Props) {
   const supabase = useMemo(() => createClient(), []);
   const ended0 = ["ended", "declined", "missed"].includes(initialStatus);
   const [ended, setEnded] = useState(ended0);
@@ -76,7 +76,7 @@ export function CallView({ callId, conversationId, meId, isCaller, initialStatus
 
     const loadProfile = async (id: string): Promise<Profile | null> => {
       const hit = profiles.get(id); if (hit) return hit;
-      const { data } = await supabase.from("profiles").select("id, username, display_name, primary_language, avatar_color").eq("id", id).maybeSingle();
+      const { data } = await supabase.from("profiles").select("id, username, display_name, primary_language, avatar_color, avatar_path").eq("id", id).maybeSingle();
       if (data) profiles.set(id, data as Profile);
       return (data as Profile | null) ?? null;
     };
@@ -154,7 +154,7 @@ export function CallView({ callId, conversationId, meId, isCaller, initialStatus
       if (rts.size >= 2) groupMode = true;
       clearTimeout(aloneTimer);
       setPeers((cur) => ({ ...cur, [id]: {
-        id, name: prof?.display_name ?? "Participante", color: prof?.avatar_color ?? COR_AVATAR_PADRAO, language: lang, conn: "connecting",
+        id, name: prof?.display_name ?? "Participante", color: prof?.avatar_color ?? COR_AVATAR_PADRAO, photo: prof?.avatar_path ?? null, language: lang, conn: "connecting",
         video: null, camera: false, frames: false, translation: "off", speaking: false, notice: null, caption: emptyCaption, captionAt: 0 } }));
 
       pc.onicecandidate = (e) => { if (e.candidate) void send("ice", id, e.candidate.toJSON()); };
@@ -412,10 +412,10 @@ export function CallView({ callId, conversationId, meId, isCaller, initialStatus
   // Quem já está na chamada; antes da primeira conexão, mostra também quem foi chamado (quadro aguardando).
   const remote: PeerView[] = Object.values(peers);
   if (!everConnected) for (const p of initialPeers) if (!peers[p.id]) remote.push({
-    id: p.id, name: p.display_name, color: p.avatar_color, language: p.primary_language, conn: "waiting", video: null, camera: false, frames: false,
+    id: p.id, name: p.display_name, color: p.avatar_color, photo: p.avatar_path ?? null, language: p.primary_language, conn: "waiting", video: null, camera: false, frames: false,
     translation: "off", speaking: false, notice: null, caption: emptyCaption, captionAt: 0 });
   const group = remote.length >= 2;
-  const self: PeerView = { id: meId, name: myName, color: COR_AVATAR_PADRAO, language: myLang, conn: "connected", video: localVideo, camera: !!localVideo, frames: !!localVideo, translation: "off", speaking: false, notice: null, caption: emptyCaption, captionAt: 0 };
+  const self: PeerView = { id: meId, name: myName, color: myColor ?? COR_AVATAR_PADRAO, photo: myPhoto ?? null, language: myLang, conn: "connected", video: localVideo, camera: !!localVideo, frames: !!localVideo, translation: "off", speaking: false, notice: null, caption: emptyCaption, captionAt: 0 };
   const total = group ? remote.length + 1 : 1;
   const grid = bestGrid(total, stage.w, stage.h);
   const cellW = stage.w / (group ? grid.cols : 1), cellH = stage.h / (group ? grid.rows : 1);
@@ -430,7 +430,7 @@ export function CallView({ callId, conversationId, meId, isCaller, initialStatus
   const slotsLeft = Math.max(0, MAX_CALL_PARTICIPANTS - (Object.keys(peers).length + 1) - invitedCount);
 
   return (
-    <div className="escuro relative flex flex-1 flex-col overflow-hidden bg-tinta text-white" style={{ fontSize: `${16 * u}px` }}>
+    <div className="escuro relative flex flex-1 flex-col overflow-hidden bg-noite text-white" style={{ fontSize: `${16 * u}px` }}>
       <div ref={stageRef} className="relative min-h-0 flex-1">
         {stage.w > 0 && (group ? (
           <div className="absolute inset-0 grid gap-[0.4em] p-[0.4em]" style={{ gridTemplateColumns: `repeat(${grid.cols}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${grid.rows}, minmax(0, 1fr))` }}>
@@ -457,7 +457,7 @@ export function CallView({ callId, conversationId, meId, isCaller, initialStatus
             onCamera={async () => { setCameraBusy(true); try { await api.current.setCamera(!localVideo); } finally { setCameraBusy(false); } }}
             onFlip={toggleFlip} onCaptions={() => setCaptionsOn((c) => !c)} onLanguage={() => setPanel("lang")} onInvite={() => setPanel("invite")} onHangup={() => api.current.hangup()} />
         ) : (
-          <div className="absolute inset-x-0 bottom-[3em] z-30 flex justify-center"><Link href={`/c/${conversationId}`} className="rounded-full bg-salvia px-[1.5em] py-[0.8em] font-bold text-tinta">Voltar à conversa</Link></div>
+          <div className="absolute inset-x-0 bottom-[3em] z-30 flex justify-center"><Link href={`/c/${conversationId}`} className="rounded-full bg-salvia px-[1.5em] py-[0.8em] font-bold text-noite">Voltar à conversa</Link></div>
         )}
         {live && panel === "lang" && <LanguageSheet current={myLang} onPick={(c) => { setMyLang(c); setPanel(null); }} onClose={() => setPanel(null)} />}
         {live && panel === "invite" && <InviteSheet callId={callId} meId={meId} slotsLeft={slotsLeft}
