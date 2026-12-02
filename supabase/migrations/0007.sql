@@ -118,6 +118,25 @@ create table if not exists public.reino_consumo (
 );
 create index if not exists reino_consumo_quando_idx on public.reino_consumo (quando desc);
 
+-- ---------------------------------------------------------------- pedidos (trabalho delegado pelo dono)
+-- aguardando_motor: o motor do funcionário ainda não está ligado (o de código chega com os trabalhadores no GitHub Actions).
+create table if not exists public.reino_pedidos (
+  id uuid primary key default gen_random_uuid(),
+  funcionario_id uuid not null references public.reino_funcionarios(id) on delete restrict,
+  titulo text not null check (char_length(titulo) between 1 and 140),
+  descricao text not null check (char_length(descricao) between 1 and 8000),
+  status text not null default 'na_fila' check (status in ('na_fila', 'em_andamento', 'concluido', 'falhou', 'cancelado', 'aguardando_motor')),
+  resposta text check (char_length(resposta) <= 30000),
+  erro text check (char_length(erro) <= 500),
+  motor_provedor text,
+  motor_modelo text,
+  criado_em timestamptz not null default now(),
+  iniciado_em timestamptz,
+  concluido_em timestamptz
+);
+create index if not exists reino_pedidos_criado_idx on public.reino_pedidos (criado_em desc);
+create index if not exists reino_pedidos_funcionario_idx on public.reino_pedidos (funcionario_id, criado_em desc);
+
 -- ---------------------------------------------------------------- acesso: só o servidor
 alter table public.reino_config enable row level security;
 alter table public.reino_departamentos enable row level security;
@@ -126,12 +145,13 @@ alter table public.reino_funcionarios enable row level security;
 alter table public.reino_ocorrencias enable row level security;
 alter table public.reino_audiencias enable row level security;
 alter table public.reino_consumo enable row level security;
+alter table public.reino_pedidos enable row level security;
 
 do $$
 declare t text;
 begin
   foreach t in array array['reino_config', 'reino_departamentos', 'reino_cargos', 'reino_funcionarios',
-                           'reino_ocorrencias', 'reino_audiencias', 'reino_consumo'] loop
+                           'reino_ocorrencias', 'reino_audiencias', 'reino_consumo', 'reino_pedidos'] loop
     if exists (select 1 from pg_roles where rolname = 'anon') then execute format('revoke all on public.%I from anon', t); end if;
     if exists (select 1 from pg_roles where rolname = 'authenticated') then execute format('revoke all on public.%I from authenticated', t); end if;
   end loop;

@@ -322,7 +322,7 @@ describe("canal privado da chamada (0006)", () => {
 });
 
 describe("Reino do Junto (0007)", () => {
-  const TABELAS = ["reino_config", "reino_departamentos", "reino_cargos", "reino_funcionarios", "reino_ocorrencias", "reino_audiencias", "reino_consumo"];
+  const TABELAS = ["reino_config", "reino_departamentos", "reino_cargos", "reino_funcionarios", "reino_ocorrencias", "reino_audiencias", "reino_consumo", "reino_pedidos"];
 
   it("funda o Reino com configuração, 5 cargos e 5 funcionários ociosos, e registra isso no Livro", async () => {
     const cfg = await db.query<{ max_agentes_simultaneos: number; modo: string }>(`select max_agentes_simultaneos, modo from reino_config`);
