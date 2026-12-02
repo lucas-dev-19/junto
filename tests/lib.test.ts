@@ -4,7 +4,7 @@ import { rateLimit, _resetRateLimits } from "@/lib/rate-limit";
 import { targetLanguagesFor } from "@/lib/languages";
 import { GeminiTextProvider } from "@/lib/translation/gemini-text";
 import { classifyGeminiError, createLiveTranslationToken, getGeminiApiKey, toLiveLanguageCode } from "@/lib/gemini/server";
-import { catchUpRate, CaptionAccumulator, Pcm16Downsampler, base64ToPcm16, classifyLiveClose, int16ToBase64, parsePcmRate, pcm16ToFloat32 } from "@/lib/gemini/live-audio";
+import { CaptionAccumulator, Pcm16Downsampler, base64ToPcm16, classifyLiveClose, int16ToBase64, parsePcmRate, pcm16ToFloat32, silenceTrimFor, trimSilence } from "@/lib/gemini/live-audio";
 import { TRANSLATION_ERROR_MESSAGE, translationErrorMessage } from "@/lib/translation/errors";
 import { TranslationUnavailableError } from "@/lib/translation/types";
 import { nextPhase } from "@/lib/call-state";
@@ -359,11 +359,26 @@ describe("sala de chamada (grupo)", () => {
     expect(languageLine({ ...base, language: "pt", translation: "off" })).toBe("Fala Português · sem tradução");
     expect(languageLine({ self: true, language: "pt", myLanguage: "pt", translation: "off" })).toBe("Você fala Português");
   });
-  it("acelera a voz traduzida só quando o atraso acumula", () => {
-    expect(catchUpRate(0.1)).toBe(1);
-    expect(catchUpRate(0.8)).toBe(1.1);
-    expect(catchUpRate(1.5)).toBe(1.25);
-    expect(catchUpRate(3)).toBe(1.4);
+  it("com atraso acumulado, corta pausas em vez de acelerar (a voz não fica aguda)", () => {
+    expect(silenceTrimFor(0.1)).toBeNull();
+    expect(silenceTrimFor(0.8)).toEqual({ minSilenceMs: 120, keepMs: 60 });
+    expect(silenceTrimFor(3)).toEqual({ minSilenceMs: 60, keepMs: 20 });
+    // 100 ms de fala + 400 ms de pausa + 100 ms de fala, a 24 kHz
+    const rate = 24_000, ms = (n: number) => Math.round((rate * n) / 1000);
+    const fala = (n: number) => Float32Array.from({ length: ms(n) }, (_, i) => 0.3 * Math.sin(i / 3));
+    const audio = new Float32Array(ms(600));
+    audio.set(fala(100), 0); audio.set(fala(100), ms(500));
+    const out = trimSilence(audio, rate, { minSilenceMs: 120, keepMs: 60 });
+    expect(out.length).toBe(ms(100) + ms(60) + ms(100)); // a pausa de 400 ms vira 60 ms
+    expect(Array.from(out.subarray(0, ms(100)))).toEqual(Array.from(audio.subarray(0, ms(100)))); // fala intacta
+    expect(Array.from(out.subarray(out.length - ms(100)))).toEqual(Array.from(audio.subarray(ms(500)))); // mesmo tom: amostras iguais
+  });
+  it("corte de silêncio: pausa curta fica, pedaço todo em silêncio some", () => {
+    const rate = 24_000, ms = (n: number) => Math.round((rate * n) / 1000);
+    const audio = new Float32Array(ms(300));
+    audio.fill(0.3, 0, ms(100)); audio.fill(0.3, ms(180), ms(300)); // pausa interna de 80 ms
+    expect(trimSilence(audio, rate, { minSilenceMs: 120, keepMs: 60 }).length).toBe(audio.length);
+    expect(trimSilence(new Float32Array(ms(80)), rate, { minSilenceMs: 120, keepMs: 60 }).length).toBe(0);
   });
 });
 
@@ -447,5 +462,33 @@ describe("redirecionamento seguro depois do login", () => {
     // "/\\evil.com" é o que chega quando alguém manda next=/%5Cevil.com: o navegador lê como //evil.com.
     for (const ruim of ["//evil.com", "/\\evil.com", "/\t/evil.com", "https://evil.com", "evil.com", "", null, undefined])
       expect(caminhoInterno(ruim)).toBe("/");
+  });
+});
+
+describe("câmera da chamada (regressão: a outra pessoa não via o meu vídeo)", () => {
+  it("abre a câmera em fila, espera o primeiro quadro e se recupera se ela cair", async () => {
+    const { readFileSync } = await import("node:fs");
+    const view = readFileSync("src/components/CallView.tsx", "utf8");
+    expect(view).toMatch(/const setCamera = \(on: boolean\) => queueCamera\(/); // uma operação por vez
+    expect(view).toMatch(/await waitFirstFrame\(track, CAMERA_FIRST_FRAME_MS\)/); // só publica câmera que entrega imagem
+    expect(view).toMatch(/: CAMERA_NO_FRAMES_MESSAGE\)/); // avisa quando não vem imagem
+    expect(view).toMatch(/if \(!isTransientCameraError\(e\)\) break; continue;/); // câmera ocupada por um instante: tenta de novo
+    expect(view).toMatch(/track\.onended = \(\) =>/); // reage à câmera que cai
+  });
+  it("o quadro só mostra o vídeo quando a imagem chega; antes, avisa que a câmera está ligando", async () => {
+    const { readFileSync } = await import("node:fs");
+    const tile = readFileSync("src/components/CallTile.tsx", "utf8");
+    expect(tile).toMatch(/const showVideo = !!view\.video && view\.camera && \(self \|\| view\.frames\)/);
+    expect(tile).toMatch(/Ligando a câmera…/);
+  });
+});
+
+describe("erros passageiros da câmera", () => {
+  it("tenta de novo quando a câmera está ocupada por um instante, mas não quando a permissão foi negada", async () => {
+    const { isTransientCameraError } = await import("@/lib/call-media");
+    expect(isTransientCameraError({ name: "NotReadableError" })).toBe(true); // "Could not start video source"
+    expect(isTransientCameraError({ name: "OverconstrainedError" })).toBe(true);
+    expect(isTransientCameraError({ name: "NotAllowedError" })).toBe(false);
+    expect(isTransientCameraError(null)).toBe(false);
   });
 });
