@@ -105,3 +105,35 @@ export function Icone({ nome, className = "h-5 w-5" }: { nome: NomeIcone; classN
     </svg>
   );
 }
+
+function trechos(linha: string, chave: string): ReactNode[] {
+  return linha.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((parte, i) => {
+    if (/^\*\*[^*]+\*\*$/.test(parte)) return <strong key={chave + i} className="text-[#f1e7cf]">{parte.slice(2, -2)}</strong>;
+    if (/^`[^`]+`$/.test(parte)) return <code key={chave + i} className="rounded bg-[#0b1a11] px-1 font-mono text-[0.85em] text-[var(--r-verde-suave)]">{parte.slice(1, -1)}</code>;
+    return parte;
+  });
+}
+
+/** Markdown simples das respostas (títulos, listas, negrito e código), montado como elementos React, sem HTML cru. */
+export function TextoFormatado({ texto }: { texto: string }) {
+  return (
+    <div className="space-y-1.5 leading-relaxed">
+      {texto.split("\n").map((l, i) => {
+        const t = l.trimEnd();
+        if (!t.trim()) return <div key={i} className="h-1" />;
+        const titulo = /^#{1,4}\s+(.*)/.exec(t);
+        if (titulo) return <p key={i} className="reino-titulo pt-1 text-base font-semibold text-[#f1e7cf]">{trechos(titulo[1], `t${i}`)}</p>;
+        const item = /^(\s*)([-*•]|\d+[.)])\s+(.*)/.exec(t);
+        if (item) {
+          return (
+            <p key={i} className="flex gap-2" style={{ paddingLeft: Math.min(3, Math.floor(item[1].length / 2)) * 16 }}>
+              <span className="text-[var(--r-esmeralda)]">{/\d/.test(item[2]) ? item[2] : "•"}</span>
+              <span>{trechos(item[3], `l${i}`)}</span>
+            </p>
+          );
+        }
+        return <p key={i}>{trechos(t, `p${i}`)}</p>;
+      })}
+    </div>
+  );
+}

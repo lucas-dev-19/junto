@@ -61,7 +61,7 @@ export function ReinoShell({ funcionarios, dono, cabecalho, children }: Props) {
     : { texto: "Operacional", cor: "var(--r-verde)", detalhe: "" };
 
   return (
-    <div className="fixed inset-0 overflow-y-auto overflow-x-hidden md:overflow-hidden">
+    <div className="fixed inset-0 overflow-y-auto overflow-x-hidden bg-[var(--r-fundo)] md:overflow-hidden">
       <div className={`relative aspect-video w-full md:absolute md:inset-0 md:aspect-auto ${visaoGeral ? "" : "md:brightness-[0.55]"}`}>
         <CenaReino className="absolute inset-0" funcionarios={cena} dono={dono} foco={focoDaRota(caminho)}
           selecionado={selecionado} onSelecionar={setSelecionado} />
