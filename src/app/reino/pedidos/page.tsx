@@ -16,7 +16,7 @@ export default async function Pedidos({ searchParams }: { searchParams: Promise<
           <FormPedido funcionarios={funcionarios} para={para} />
           <p className="mt-3 text-xs leading-relaxed text-[var(--r-texto-suave)]">
             Nesta fase os funcionários respondem com o conhecimento do modelo: ainda não leem o repositório nem executam comandos.
-            Quem usa o motor Gemini responde na hora. Quem usa o Claude Code guarda o pedido até os trabalhadores no GitHub Actions serem ligados.
+            Todos usam o motor Gemini, que responde na hora. Pedidos que ficarem na fila são retomados sozinhos.
           </p>
         </Painel>
         <section>
