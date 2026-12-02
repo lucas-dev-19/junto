@@ -56,6 +56,13 @@ Para testar dois usuários, rode `npm run contas:teste` (aplique antes a migrati
 - **Erros:** limite do nível gratuito, chave inválida, falha de comunicação, resposta vazia e indisponibilidade viram um código (`src/lib/translation/errors.ts`) com uma mensagem simples para o usuário, sem detalhes técnicos nem credenciais.
 - **Provedores:** `src/lib/translation/` define a interface `TranslationProvider`; trocar de provedor é implementar uma classe.
 
+## LGPD
+
+- **Política de Privacidade** em `/privacidade` (pública). A versão em vigor é `VERSAO_PRIVACIDADE` em `src/lib/privacidade.ts`. Mudou algo relevante? Atualize o texto e a data: todo mundo aceita de novo no próximo acesso.
+- **Consentimento:** no cadastro, duas caixas sem pré-marcação: política (com o aviso em destaque sobre o Gemini gratuito e os dados nos EUA) e maioridade (18+). O aceite (versão e data) fica em `profiles` e só o servidor grava (migration `0011`). Contas sem o aceite da versão atual caem em `/privacidade/aceitar` antes de abrir o app; ali também dá para sair ou apagar a conta sem aceitar.
+- **Direitos do titular (Ajustes → Seus dados):** baixar os dados em JSON (`GET /api/conta/dados`), corrigir no Perfil, excluir a conta (`POST /api/conta/excluir`: apaga a foto do Storage e o usuário do Auth; o resto sai em cascata) e o canal **Falar sobre meus dados**, que grava em `privacidade_pedidos`. Os pedidos ficam no Supabase PRINCIPAL, tabela `privacidade_pedidos` (status `aberto`); a política promete resposta em até 15 dias.
+- **Onde ficam os dados:** Supabase PRINCIPAL em us-east-1 e Vercel em iad1 (EUA); Gemini e Cloudflare também recebem dados (ver a política).
+
 ## Segurança
 
 RLS em todas as tabelas; conversas só para membros; traduções só gravadas pelo servidor; bloqueio impede novas mensagens e chamadas; denúncias; validação com zod; limite por minuto e teto diário por pessoa nas rotas de tradução (1.000 traduções de texto e 100 sessões de voz por dia); o app só altera as colunas que a interface usa e chamada encerrada não volta a ficar ativa (migration `0005`); redirecionamento depois do login só para caminhos do próprio site; canal da chamada (sinalização e presença) privado, só para quem faz parte dela (migration `0006`); cabeçalhos de segurança; chamadas não são gravadas; aviso de processamento de áudio em *Ajustes*. **Não há criptografia ponta a ponta** (incompatível com tradução no servidor) e o app não afirma isso.
