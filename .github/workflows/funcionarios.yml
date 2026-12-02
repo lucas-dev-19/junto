@@ -41,12 +41,14 @@ jobs:
           if [ -z "$DATABASE_URL" ]; then echo "Banco não configurado."; exit 0; fi
           existe=$(psql "$DATABASE_URL" -At -c "select to_regclass('public.reino_alteracoes') is not null")
           if [ "$existe" != "t" ]; then echo "Tabela ainda não existe."; exit 0; fi
+          # CTE + select: com -At sai só a linha do JSON (um UPDATE direto também escreveria "UPDATE 1").
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -At -o "$RUNNER_TEMP/alteracao.json" -c "
-            update public.reino_alteracoes a set status = 'aplicando', atualizado_em = now()
-              from public.reino_funcionarios f
-             where a.id = (select id from public.reino_alteracoes where status = 'pendente' order by criado_em limit 1 for update skip locked)
-               and f.id = a.funcionario_id
-            returning json_build_object('id', a.id, 'base', a.branch_base, 'titulo', a.titulo, 'autor', f.nome, 'arquivos', a.arquivos)::text;"
+            with pego as (
+              update public.reino_alteracoes set status = 'aplicando', atualizado_em = now()
+               where id = (select id from public.reino_alteracoes where status = 'pendente' order by criado_em limit 1 for update skip locked)
+              returning id, branch_base, titulo, funcionario_id, arquivos)
+            select json_build_object('id', p.id, 'base', p.branch_base, 'titulo', p.titulo, 'autor', f.nome, 'arquivos', p.arquivos)::text
+              from pego p join public.reino_funcionarios f on f.id = p.funcionario_id;"
           if [ ! -s "$RUNNER_TEMP/alteracao.json" ]; then echo "Nada pendente."; exit 0; fi
           echo "id=$(jq -r .id "$RUNNER_TEMP/alteracao.json")" >> "$GITHUB_OUTPUT"
           echo "base=$(jq -r .base "$RUNNER_TEMP/alteracao.json")" >> "$GITHUB_OUTPUT"
