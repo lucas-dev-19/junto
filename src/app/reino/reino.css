@@ -1,0 +1,61 @@
+/* Tema do Reino do Junto: vale só dentro de .reino (o resto do Junto continua roxo e claro). */
+.reino {
+  --r-fundo: #030604;
+  --r-painel: rgba(5, 10, 7, 0.86);
+  --r-painel-forte: rgba(4, 8, 6, 0.95);
+  --r-borda: #1d3627;
+  --r-borda-viva: #2f6b45;
+  --r-verde: #3dff7a;
+  --r-esmeralda: #1fb563;
+  --r-verde-suave: #7fd9a0;
+  --r-ouro: #c9a24a;
+  --r-ouro-claro: #e8c977;
+  --r-texto: #dbe8de;
+  --r-texto-suave: #8ea896;
+  --r-fogo: #ff7a1a;
+  --r-alerta: #ffb547;
+  --r-erro: #ff6b4a;
+  color: var(--r-texto);
+  background: var(--r-fundo);
+  color-scheme: dark;
+}
+.reino a { color: inherit; }
+.reino :focus-visible { outline: 2px solid var(--r-verde); outline-offset: 2px; border-radius: 4px; }
+.reino ::selection { background: #1fb56355; }
+
+.reino-painel {
+  background: var(--r-painel);
+  border: 1px solid var(--r-borda);
+  border-radius: 6px;
+  box-shadow: 0 0 0 1px #00000088, 0 8px 30px #000000aa, inset 0 1px 0 #ffffff08;
+  backdrop-filter: blur(2px);
+}
+.reino-titulo { font-family: var(--fonte-reino), Georgia, serif; letter-spacing: 0.01em; }
+.reino-brilho { text-shadow: 0 0 10px #3dff7a66; }
+
+.reino-campo {
+  width: 100%;
+  background: #020503;
+  border: 1px solid var(--r-borda);
+  border-radius: 4px;
+  padding: 0.5rem 0.65rem;
+  color: var(--r-texto);
+}
+.reino-campo:focus { border-color: var(--r-esmeralda); outline: none; box-shadow: 0 0 0 2px #1fb56344; }
+.reino-botao {
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem;
+  border: 1px solid var(--r-borda-viva);
+  background: linear-gradient(#0f2a1a, #081a10);
+  color: var(--r-verde-suave);
+  border-radius: 4px;
+  padding: 0.45rem 0.9rem;
+  font-weight: 600;
+  transition: border-color 0.15s, color 0.15s, box-shadow 0.15s;
+}
+.reino-botao:hover { border-color: var(--r-verde); color: var(--r-verde); box-shadow: 0 0 12px #3dff7a33; }
+.reino-botao:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.reino-rolagem { scrollbar-width: thin; scrollbar-color: var(--r-borda-viva) transparent; }
+
+@keyframes reino-pulso { 0%, 100% { opacity: 1 } 50% { opacity: 0.35 } }
+.reino-pulso { animation: reino-pulso 1.6s ease-in-out infinite; }
