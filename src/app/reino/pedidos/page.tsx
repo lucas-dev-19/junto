@@ -1,13 +1,14 @@
 import Link from "next/link";
-import { carregarEstado, listarPedidos } from "@/lib/reino/dados";
-import { dataHora, MOTORES_LIGADOS, NOME_STATUS_PEDIDO } from "@/lib/reino/formato";
+import { carregarEstado, listarAlteracoes, listarPedidos } from "@/lib/reino/dados";
+import { dataHora, MOTORES_LIGADOS, NOME_STATUS_ALTERACAO, NOME_STATUS_PEDIDO } from "@/lib/reino/formato";
 import { repetirPedido } from "../acoes";
 import { FormPedido } from "@/components/reino/Formularios";
 import { PaginaReino, Painel, Selo, TextoFormatado, Vazio } from "@/components/reino/ui";
 
 export default async function Pedidos({ searchParams }: { searchParams: Promise<{ para?: string }> }) {
   const { para } = await searchParams;
-  const [estado, pedidos] = await Promise.all([carregarEstado(), listarPedidos()]);
+  const [estado, pedidos, alteracoes] = await Promise.all([carregarEstado(), listarPedidos(), listarAlteracoes()]);
+  const COR_ALTERACAO: Record<string, string> = { pendente: "na_fila", aplicando: "em_andamento", integrada: "concluido", falhou: "falhou" };
   const funcionarios = estado.funcionarios.map((f) => ({ slug: f.slug, nome: f.nome, cargo: f.cargo.nome, motorLigado: MOTORES_LIGADOS.has(f.motor_provedor) }));
   return (
     <PaginaReino titulo="Pedidos" icone="pedidos" subtitulo="Delegue trabalho a um funcionário. Ele responde com a identidade, as instruções e o motor dele.">
@@ -15,8 +16,8 @@ export default async function Pedidos({ searchParams }: { searchParams: Promise<
         <Painel titulo="Novo pedido" icone="pedidos">
           <FormPedido funcionarios={funcionarios} para={para} />
           <p className="mt-3 text-xs leading-relaxed text-[var(--r-texto-suave)]">
-            Todos os funcionários leem o código inteiro do Junto (branch da semana) antes de responder, e os arquivos lidos ficam no Livro.
-            Ainda não executam comandos nem alteram arquivos: propõem o código exato. Pedidos parados na fila são retomados sozinhos.
+            Todos os funcionários leem e alteram o código inteiro do Junto (menos workflows e arquivos de segredos). As alterações vão para o GitHub,
+            que roda typecheck, testes e build e, se passar, integra na branch da semana em poucos minutos. O site só muda na consolidação.
           </p>
         </Painel>
         <section>
@@ -43,6 +44,17 @@ export default async function Pedidos({ searchParams }: { searchParams: Promise<
                       <div className="mt-1"><TextoFormatado texto={p.resposta} /></div>
                     </details>
                   )}
+                  {alteracoes.filter((a) => a.pedido_id === p.id).map((a) => (
+                    <div key={a.id} className="mt-2 rounded border border-[var(--r-borda)] p-2 text-sm">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Selo valor={COR_ALTERACAO[a.status]} rotulo={NOME_STATUS_ALTERACAO[a.status]} />
+                        <span className="text-xs text-[var(--r-texto-suave)]">{a.arquivos.length} {a.arquivos.length === 1 ? "arquivo alterado" : "arquivos alterados"}</span>
+                        {a.pr_url && <a href={a.pr_url} target="_blank" rel="noreferrer" className="text-xs text-[var(--r-verde)] underline">ver pull request</a>}
+                      </div>
+                      <ul className="mt-1 font-mono text-xs text-[var(--r-texto-suave)]">{a.arquivos.map((x) => <li key={x.caminho}>{x.conteudo === null ? "− " : "± "}{x.caminho}</li>)}</ul>
+                      {a.resultado && <p className="mt-1 text-xs text-[var(--r-texto-suave)]">{a.resultado}</p>}
+                    </div>
+                  ))}
                   {p.erro && <p className="mt-2 text-sm text-[var(--r-erro)]">{p.erro}</p>}
                   {p.status === "aguardando_motor" && <p className="mt-2 text-sm text-[var(--r-alerta)]">O motor deste funcionário ainda não está ligado ao Reino. O pedido está guardado.</p>}
                   {(p.status === "falhou" || p.status === "aguardando_motor") && (
