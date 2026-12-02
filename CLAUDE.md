@@ -153,6 +153,15 @@ Na dúvida se algo custa, pergunte antes de fazer.
 - Não adicione serviço, plano ou add-on pago sem pedir ao Lucas. Veja a regra do dinheiro na seção 3.
 - O Supabase Free pausa projetos parados há 7 dias. O workflow Saúde do site ajuda a evitar isso; para reativar, use o painel do Supabase.
 
+## 11. Reino do Junto (/reino)
+
+- Painel do dono para comandar os funcionários de IA. Plano aprovado em 30/11/2026; esta é a versão 1.
+- Só entra quem tem o id de usuário em `REINO_DONOS`, variável só do servidor. Para qualquer outra pessoa, `/reino` responde 404. Use id, nunca e-mail: o cadastro não exige confirmar e-mail.
+- As tabelas `reino_*` ficam fechadas para o navegador: RLS ligado e sem policies. Só o servidor, depois de conferir o dono, lê e grava com a chave de serviço.
+- O Livro das Ocorrências (`reino_ocorrencias`) não aceita alteração nem exclusão. Registre só eventos reais e nunca segredos.
+- A cena mostra só estados que vêm do banco. Dados de exemplo só existem na prévia `/dev/cena`, que não existe em produção.
+- Pedidos delegados rodam no Gemini gratuito, com teto diário (`LIMITE_DIARIO_PEDIDOS`) para não esgotar a cota da tradução. O motor Claude Code ainda não está ligado: esses pedidos ficam como "aguardando motor".
+
 ## Comandos
 
 | Comando | O que faz |

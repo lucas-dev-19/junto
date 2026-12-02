@@ -95,3 +95,11 @@ Uso de redes diferentes (4G, outro Wi-Fi) exige servidor TURN, senão a chamada 
 ## Escala e estabilidade
 
 Leia `ESCALABILIDADE.md` (limites dos serviços, contas de capacidade, checklist antes de abrir para muita gente). Em resumo: `GET /api/health` serve de monitor (200 ou 503), as migrations `0002` a `0006` precisam estar aplicadas; o limite de uso, os índices e a proteção contra abuso vêm na `0004`, e as correções de segurança na `0005` e na `0006`.
+
+## Reino do Junto
+
+Em `/reino` fica o painel do dono: uma fortaleza em pixel art onde os funcionários de IA (Morpheus, Hefesto, Sibila, Tomé e Talos) aparecem com o estado real, mais as páginas de pedidos, funcionários, Livro das Ocorrências, Tesouraria, GitHub, Vercel e configurações.
+
+- Acesso: só os ids de usuário em `REINO_DONOS`.
+- Delegar: em *Pedidos*, escolha o funcionário e descreva o trabalho. Quem usa o Gemini responde na hora, com a personalidade e as instruções dele; consumo e ocorrências ficam registrados.
+- Prévia da cena com dados de exemplo, só fora da produção: `/dev/cena` (aceita `?estado=audiencia` e `?foco=trono`).
