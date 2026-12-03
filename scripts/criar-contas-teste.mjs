@@ -80,6 +80,12 @@ async function garantirConta(c) {
     const up = await client.from("profiles").update({ primary_language: c.primary_language, display_name: c.display_name }).eq("id", id);
     if (up.error) falhar(`Não consegui ajustar o perfil de ${c.email}: ${up.error.message}`);
   }
+  // Contas fictícias, só no TESTE: aceitam a versão atual da Política de Privacidade para não parar na tela de aceite.
+  const versao = /VERSAO_PRIVACIDADE = "([d-]+)"/.exec(readFileSync(new URL("../src/lib/privacidade.ts", import.meta.url), "utf8"))?.[1];
+  if (versao) {
+    const ac = await client.rpc("aceitar_privacidade", { p_versao: versao });
+    if (ac.error) falhar(`Não consegui registrar o aceite da política para ${c.email}: ${ac.error.message}. O TESTE já recebeu a migration 0011?`);
+  }
   return { ...c, id, client };
 }
 
