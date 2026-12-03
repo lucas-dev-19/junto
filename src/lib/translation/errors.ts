@@ -34,3 +34,11 @@ export function isTranslationErrorReason(v: unknown): v is TranslationErrorReaso
 export function translationErrorMessage(reason: unknown): string {
   return isTranslationErrorReason(reason) ? TRANSLATION_ERROR_MESSAGE[reason] : TRANSLATION_ERROR_MESSAGE.unavailable;
 }
+
+/** Aviso na chamada enquanto a tradução de voz se reconecta sozinha (ela não desiste enquanto a chamada durar). */
+export function reconnectingMessage(reason: unknown): string {
+  if (reason === "rate_limited") return "O limite gratuito do tradutor foi atingido. O Junto tenta de novo sozinho.";
+  if (reason === "throttled" || reason === "daily_limit") return "Muitas traduções em pouco tempo. O Junto tenta de novo sozinho.";
+  if (reason === "invalid_key" || reason === "misconfigured" || reason === "not_configured") return "O tradutor está com um problema de configuração. O Junto continua tentando.";
+  return "A tradução caiu. Reconectando sozinho…";
+}
