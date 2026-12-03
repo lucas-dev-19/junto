@@ -1,17 +1,20 @@
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { idDoUsuario } from "@/lib/supabase/usuario";
 import { ChatView } from "@/components/ChatView";
+import type { Profile } from "@/lib/types";
 
 export default async function ChatPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
+  const meuId = await idDoUsuario();
+  if (!meuId) notFound();
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) notFound();
+  // Uma consulta só: os dois membros já vêm com o perfil (o meu inclusive). A RLS esconde conversas alheias.
   const { data: members } = await supabase.from("conversation_members").select("user_id, profiles(id, username, display_name, primary_language, avatar_color, avatar_path)").eq("conversation_id", id);
-  if (!members?.some((m) => m.user_id === user.id)) notFound(); // RLS já esconde conversas alheias
-  const other = members.find((m) => m.user_id !== user.id)?.profiles as unknown as { id: string; username: string; display_name: string; primary_language: string; avatar_color: string; avatar_path: string | null } | undefined;
-  const { data: me } = await supabase.from("profiles").select("id, primary_language").eq("id", user.id).single();
-  if (!other || !me) notFound();
+  const linhas = members ?? [];
+  const me = linhas.find((m) => m.user_id === meuId)?.profiles as unknown as Profile | undefined;
+  const other = linhas.find((m) => m.user_id !== meuId)?.profiles as unknown as Profile | undefined;
+  if (!me || !other) notFound();
   return <ChatView conversationId={id} meId={me.id} myLanguage={me.primary_language} other={other} />;
 }

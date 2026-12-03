@@ -579,7 +579,7 @@ describe("LGPD", () => {
   it("política pública, aceite obrigatório no app e no cadastro", async () => {
     expect(await ler("src/middleware.ts")).toMatch(/PUBLIC = \[[^\]]*"\/privacidade"/);
     const layout = await ler("src/app/(app)/layout.tsx");
-    expect(layout).toContain('if (precisaAceitar(me.privacidade_versao)) redirect("/privacidade/aceitar")');
+    expect(layout).toContain('if (precisaAceitar(me.privacidade_versao)) {');
     const cadastro = await ler("src/app/cadastro/page.tsx");
     expect(cadastro).toContain("privacidade_versao: VERSAO_PRIVACIDADE");
     expect(cadastro).toContain("if (!aceite.politica || !aceite.idade)");
@@ -589,5 +589,74 @@ describe("LGPD", () => {
   it("a política cita todo provedor que recebe dados e a transferência internacional", async () => {
     const p = await ler("src/app/privacidade/page.tsx");
     for (const prov of ["Supabase", "Vercel", "Google Gemini", "Cloudflare", "Estados Unidos", "art. 33", "ANPD", "18 anos"]) expect(p).toContain(prov);
+  });
+});
+
+describe("tradução de voz sempre ativa", () => {
+  const ler = async (p: string) => (await import("node:fs")).readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
+  it("espera cresce até 30 s e nunca vira desistência", async () => {
+    const { esperaReconexao } = await import("../src/lib/gemini/live-audio");
+    expect([1, 2, 3, 4, 5].map((n) => esperaReconexao(n, "network"))).toEqual([1000, 2000, 4000, 8000, 16000]);
+    expect(esperaReconexao(50, "unavailable")).toBe(30_000);
+    expect(esperaReconexao(1, "rate_limited")).toBe(30_000);
+    expect(esperaReconexao(1, "throttled", 90)).toBe(90_000);
+    expect(esperaReconexao(1, "daily_limit", 86_400)).toBe(300_000);
+  });
+  it("mensagem de reconexão diz que tenta sozinho, sem detalhe técnico", async () => {
+    const { reconnectingMessage } = await import("../src/lib/translation/errors");
+    for (const r of ["rate_limited", "network", "unavailable", "invalid_key", "x"]) expect(reconnectingMessage(r)).toMatch(/sozinho|tentando/i);
+  });
+  it("o código não desiste por número de tentativas e renova antes do goAway", async () => {
+    const src = await ler("src/lib/realtime-translation.ts");
+    expect(src).not.toMatch(/MAX_RETRIES/);
+    expect(src).toContain("if (m.goAway && opened && session === opened) renovarAntes();");
+    expect(src).toContain("return g.fim ? fail(g.reason) : falhou(g.reason, g.retryAfterSec);");
+    expect(src).toContain("new GrantError(reason, r.status === 403, retryAfter)");
+  });
+});
+
+describe("celular e velocidade", () => {
+  const ler = async (p: string) => (await import("node:fs")).readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
+  it("no celular, só a tela inicial mostra a lista; as abas abrem o conteúdo", async () => {
+    const shell = await ler("src/components/Shell.tsx");
+    expect(shell).toContain('const naLista = pathname === "/";');
+    expect(shell).toContain('${naLista ? "hidden md:flex" : "flex"} min-w-0 flex-1 flex-col');
+    expect(shell).toContain('{ href: "/", nome: "Conversas" }');
+  });
+  it("o middleware apaga o cabeçalho do usuário vindo de fora antes de pôr o verificado", async () => {
+    const mw = await ler("src/middleware.ts");
+    const apaga = mw.indexOf("headers.delete(HEADER_USUARIO)"), poe = mw.indexOf("headers.set(HEADER_USUARIO, user.id)");
+    expect(apaga).toBeGreaterThan(0);
+    expect(poe).toBeGreaterThan(apaga);
+    const { idValido } = await import("../src/lib/usuario-header");
+    expect(idValido("0f8fad5b-d9cb-469f-a165-70867728950e")).toBe(true);
+    expect(idValido("' or 1=1 --")).toBe(false);
+    expect(idValido(null)).toBe(false);
+  });
+  it("páginas do app não repetem a conferência de login no servidor", async () => {
+    for (const p of ["src/app/(app)/layout.tsx", "src/app/(app)/c/[id]/page.tsx", "src/app/(app)/chamada/[id]/page.tsx"]) {
+      const src = await ler(p);
+      expect(src).not.toContain("auth.getUser()");
+      expect(src).toContain("idDoUsuario()");
+    }
+  });
+  it("quem aceita a política volta para o link que abriu (ex.: a chamada)", async () => {
+    const layout = await ler("src/app/(app)/layout.tsx");
+    expect(layout).toContain("/privacidade/aceitar?next=${encodeURIComponent(ia)}");
+    const aceitar = await ler("src/app/privacidade/aceitar/page.tsx");
+    expect(aceitar).toContain('caminhoInterno(new URLSearchParams(location.search).get("next"))');
+    expect(aceitar).not.toContain('router.replace("/"); router.refresh();');
+    const mw = await ler("src/middleware.ts");
+    expect(mw).toContain("headers.set(HEADER_CAMINHO, path + req.nextUrl.search)");
+    expect(caminhoInterno("/chamada/12682b17-e8d3-4420-8093-14fd5c442f6c")).toBe("/chamada/12682b17-e8d3-4420-8093-14fd5c442f6c");
+    expect(caminhoInterno("//outro.com/chamada")).toBe("/");
+  });
+});
+
+describe("e-mail de senha", () => {
+  it("assunto Senha Junto e texto em português", async () => {
+    const src = (await import("node:fs")).readFileSync(new URL("../scripts/configurar-email.mjs", import.meta.url), "utf8");
+    expect(src).toContain('mailer_subjects_recovery: "Senha Junto"');
+    expect(src).toContain("{{ .ConfirmationURL }}");
   });
 });

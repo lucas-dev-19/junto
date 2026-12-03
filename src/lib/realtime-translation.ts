@@ -1,9 +1,9 @@
 "use client";
 import type { LiveConnectConfig, LiveServerMessage, Session } from "@google/genai";
 import type { TranslationState } from "./call-state";
-import { isTranslationErrorReason, translationErrorMessage, type TranslationErrorReason } from "./translation/errors";
+import { isTranslationErrorReason, reconnectingMessage, translationErrorMessage, type TranslationErrorReason } from "./translation/errors";
 import {
-  base64ToPcm16, CaptionAccumulator, classifyLiveClose, int16ToBase64, LIVE_INPUT_RATE, LIVE_OUTPUT_RATE, parsePcmRate, Pcm16Downsampler, pcm16ToFloat32, silenceTrimFor, trimSilence,
+  base64ToPcm16, CaptionAccumulator, classifyLiveClose, erroDeCota, esperaReconexao, int16ToBase64, LIVE_INPUT_RATE, LIVE_OUTPUT_RATE, parsePcmRate, Pcm16Downsampler, pcm16ToFloat32, silenceTrimFor, trimSilence,
 } from "./gemini/live-audio";
 
 export type TranslationSession = { close(): void };
@@ -21,8 +21,9 @@ type Handlers = {
 /** Resposta de POST /api/calls/translation-session: só o token efêmero, nunca a chave permanente. */
 type SessionGrant = { secret: string; model: string; api_version: string; config: LiveConnectConfig };
 
-const MAX_RETRIES = 3;
 const STABLE_SESSION_MS = 60_000;
+/** A partir desta tentativa seguida, a tela mostra o aviso e toca o áudio original enquanto reconecta. */
+const AVISAR_APOS = 2;
 /** Blocos de áudio enviados ao tradutor: menores = menos atraso (a documentação recomenda 100 ms, 40 ms funciona bem). */
 const SEND_CHUNK_MS = 40;
 
@@ -48,7 +49,8 @@ registerProcessor("junto-capture", JuntoCapture);
 `;
 
 class GrantError extends Error {
-  constructor(readonly reason: TranslationErrorReason, readonly retry: boolean) { super(reason); }
+  /** fim = a chamada acabou ou a pessoa não está nela (403): aí não adianta tentar de novo. */
+  constructor(readonly reason: TranslationErrorReason, readonly fim: boolean, readonly retryAfterSec?: number) { super(reason); }
 }
 
 async function requestGrant(callId: string, targetLanguage: string): Promise<SessionGrant> {
@@ -58,14 +60,14 @@ async function requestGrant(callId: string, targetLanguage: string): Promise<Ses
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ call_id: callId, target_language: targetLanguage }),
     });
-  } catch { throw new GrantError("network", true); }
+  } catch { throw new GrantError("network", false); }
   const body = (await r.json().catch(() => null)) as (Partial<SessionGrant> & { reason?: unknown }) | null;
   if (r.ok && body?.secret && body.model && body.config) return body as SessionGrant;
-  if (r.ok) throw new GrantError("empty_response", true);
+  if (r.ok) throw new GrantError("empty_response", false);
   const reason: TranslationErrorReason = isTranslationErrorReason(body?.reason) ? body.reason : r.status === 429 ? "throttled" : "unavailable";
-  // 401/403: sessão expirada ou chamada encerrada; cota, chave e configuração também não se resolvem repetindo.
-  const retry = r.status !== 401 && r.status !== 403 && (reason === "unavailable" || reason === "network" || reason === "empty_response");
-  throw new GrantError(reason, retry);
+  // Só a chamada encerrada (403) é definitiva. Cota, rede e até configuração são tentadas de novo, com espera maior.
+  const retryAfter = Number(r.headers.get("Retry-After")) || undefined;
+  throw new GrantError(reason, r.status === 403, retryAfter);
 }
 
 /**
@@ -190,22 +192,43 @@ export async function openTranslationSession(opts: {
     }
   };
 
-  const scheduleRetry = (reason: TranslationErrorReason) => {
+  /** Nunca desiste enquanto a chamada durar: espera cada vez mais (até 30 s; cota, até 5 min) e tenta de novo. */
+  const scheduleRetry = (reason: TranslationErrorReason, retryAfterSec?: number) => {
     if (closed) return;
+    clearTimeout(retryTimer);
     failures += 1;
-    if (failures > MAX_RETRIES) return fail(reason);
-    opts.onState("connecting");
-    retryTimer = setTimeout(() => { void connect(); }, 1000 * 2 ** (failures - 1));
+    if (failures >= AVISAR_APOS || erroDeCota(reason)) {
+      // Aviso + áudio original (o CallView solta o áudio original no estado "unavailable"): a conversa não fica muda.
+      opts.onError?.(reconnectingMessage(reason));
+      opts.onState("unavailable");
+    } else opts.onState("connecting");
+    retryTimer = setTimeout(() => { void connect(); }, esperaReconexao(failures, reason, retryAfterSec));
   };
 
-  const connect = async (): Promise<void> => {
+  let renovando = false;
+  /**
+   * O Google encerra cada sessão de voz depois de ~10 min e avisa antes (goAway). Abrimos a sessão nova ainda com a
+   * antiga traduzindo e só então fechamos a antiga: a tradução não tem buraco.
+   */
+  const renovarAntes = () => {
+    if (renovando || closed || !session) return;
+    renovando = true;
+    void connect(true).finally(() => { renovando = false; });
+  };
+
+  const connect = async (troca = false): Promise<void> => {
     if (closed) return;
-    ready = false;
+    if (!troca) ready = false;
+    const falhou = (reason: TranslationErrorReason, retryAfterSec?: number) => {
+      // Numa troca, a sessão antiga ainda traduz: quem cuida da falha é o onclose dela.
+      if (troca && session) return;
+      scheduleRetry(reason, retryAfterSec);
+    };
     let grant: SessionGrant;
     try { grant = await requestGrant(opts.callId, opts.targetLanguage); }
     catch (e) {
-      const g = e instanceof GrantError ? e : new GrantError("network", true);
-      return g.retry ? scheduleRetry(g.reason) : fail(g.reason);
+      const g = e instanceof GrantError ? e : new GrantError("network", false);
+      return g.fim ? fail(g.reason) : falhou(g.reason, g.retryAfterSec);
     }
     if (closed) return;
 
@@ -220,27 +243,32 @@ export async function openTranslationSession(opts: {
         model: grant.model,
         config: grant.config, // igual à configuração travada no token pelo servidor
         callbacks: {
-          onmessage: onMessage,
+          onmessage: (m: LiveServerMessage) => {
+            if (m.goAway && opened && session === opened) renovarAntes();
+            onMessage(m);
+          },
           onerror: () => { /* o onclose decide se reconecta */ },
           onclose: (e: CloseEvent) => {
             lastClose = { code: e.code, reason: e.reason };
-            if (!opened || session !== opened || closed) return;
+            if (!opened || session !== opened || closed) return; // sessão já trocada ou tradução encerrada
             session = null; ready = false;
+            if (renovando) return; // a sessão nova já está abrindo
             const verdict = classifyLiveClose(e.code, e.reason);
-            if (!verdict.retry) return fail(verdict.reason);
             if (Date.now() - startedAt > STABLE_SESSION_MS) failures = 0;
             scheduleRetry(verdict.reason);
           },
         },
       });
     } catch {
-      const verdict = classifyLiveClose(lastClose.code, lastClose.reason);
-      return verdict.retry ? scheduleRetry(verdict.reason) : fail(verdict.reason);
+      return falhou(classifyLiveClose(lastClose.code, lastClose.reason).reason);
     }
     if (closed) { try { opened.close(); } catch { /* ignore */ } return; }
+    const anterior = session;
     session = opened;
     startedAt = Date.now();
-    ready = true;
+    ready = true; // o contador de falhas só zera depois de 1 min estável (onclose): sessão que cai na hora espera mais
+    clearTimeout(retryTimer);
+    if (anterior && anterior !== opened) { try { anterior.close(); } catch { /* já fechada */ } }
     opts.onError?.(null);
     opts.onState("translating");
   };

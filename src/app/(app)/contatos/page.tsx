@@ -1,6 +1,5 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import type { Profile } from "@/lib/types";
@@ -19,7 +18,8 @@ export default function ContactsPage() {
   const [invite, setInvite] = useState<string | null>(null); const [msg, setMsg] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const { data: { user } } = await supabase.auth.getUser();
+    // Sessão local: o middleware já validou o login; evita outra ida ao Supabase ao abrir a aba.
+    const { data: { session } } = await supabase.auth.getSession(); const user = session?.user;
     if (!user) return;
     setMeId(user.id);
     const { data } = await supabase.from("friendships").select("*").neq("status", "declined");
@@ -68,7 +68,6 @@ export default function ContactsPage() {
   return (
     <div className="flex-1 overflow-y-auto p-5">
       <div className="mx-auto max-w-xl space-y-8">
-        <Link href="/" className="text-sm font-bold text-realce md:hidden">← Conversas</Link>
         <h1 className="text-2xl font-extrabold">Contatos</h1>
         {msg && <p role="status" className="rounded-2xl bg-salvia-clara px-4 py-2 text-sm font-semibold">{msg}</p>}
 

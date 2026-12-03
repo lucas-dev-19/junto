@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { idDoUsuario } from "@/lib/supabase/usuario";
 import { CallView } from "@/components/CallView";
 import type { Profile } from "@/lib/types";
 
@@ -7,9 +8,10 @@ export default async function CallPage({ params, searchParams }: { params: Promi
   const { id } = await params;
   const { video } = await searchParams;
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
+  const meuId = await idDoUsuario(); // login já conferido pelo middleware
+  if (!meuId) notFound();
+  const user = { id: meuId };
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) notFound();
   const { data: call } = await supabase.from("calls").select("id, conversation_id, caller_id, callee_id, status").eq("id", id).maybeSingle();
   if (!call) notFound();
   // Quem foi convidado depois (chamada em grupo) também vê quem iniciou a chamada.
