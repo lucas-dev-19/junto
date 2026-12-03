@@ -23,12 +23,21 @@ beforeAll(async () => {
     create table auth.users (id uuid primary key, email text, raw_user_meta_data jsonb default '{}'::jsonb);
     create function auth.uid() returns uuid language sql stable as
       $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+    create schema storage;
+    create table storage.buckets (id text primary key, name text not null, public boolean default false,
+      file_size_limit bigint, allowed_mime_types text[]);
+    create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text references storage.buckets(id),
+      name text not null, owner uuid default auth.uid());
+    alter table storage.objects enable row level security;
+    create function storage.foldername(name text) returns text[] language sql immutable as
+      $$ select (string_to_array(name, '/'))[1:array_length(string_to_array(name, '/'), 1) - 1] $$;
   `);
   // Aplica TODAS as migrations em ordem, como o scripts/migrar.sh faz no Supabase.
   const dir = join(__dirname, "../supabase/migrations");
   for (const f of readdirSync(dir).filter((n) => /^\d{4}\.sql$/.test(n)).sort()) await db.exec(readFileSync(join(dir, f), "utf8"));
   await db.exec(`grant usage on schema public to authenticated; grant all on all tables in schema public to authenticated;
-    grant usage on schema auth to authenticated;`);
+    grant usage on schema auth to authenticated;
+    grant usage on schema storage to authenticated; grant all on all tables in schema storage to authenticated;`);
   await db.exec(`
     insert into auth.users (id, email, raw_user_meta_data) values
       ('${LUCAS}', 'lucas@x.com', '{"username":"lucas","display_name":"Lucas","primary_language":"pt"}'),
@@ -388,5 +397,78 @@ describe("Reino: alterações de código (0009)", () => {
     await db.query(`insert into reino_alteracoes (funcionario_id, titulo, branch_base, arquivos) values ('${f}', 'x', 's5_novembro', '[{"caminho":"a.ts","conteudo":"x"}]')`);
     await expect(as(LUCAS, () => db.query(`update reino_alteracoes set status = 'integrada'`))).resolves.toMatchObject({ affectedRows: 0 });
     await db.exec(readFileSync(join(__dirname, "../supabase/migrations/0009.sql"), "utf8"));
+  });
+});
+
+describe("foto de perfil (0010)", () => {
+  it("cada um envia e apaga foto só na própria pasta", async () => {
+    const env = (dono: string) => db.query(`insert into storage.objects (bucket_id, name) values ('avatars', '${dono}/abc123.jpg')`);
+    await expect(as(LUCAS, () => env(LUCAS))).resolves.toBeTruthy();
+    await expect(as(LUCAS, () => env(MARIA))).rejects.toThrow();
+    await expect(as(LUCAS, () => db.query(`insert into storage.objects (bucket_id, name) values ('avatars', '${LUCAS}/x.php')`))).rejects.toThrow();
+    const apagou = await as(MARIA, () => db.query(`delete from storage.objects where name like '${LUCAS}/%' returning id`)) as { rows: unknown[] };
+    expect(apagou.rows).toHaveLength(0);
+    const meu = await as(LUCAS, () => db.query(`delete from storage.objects where name like '${LUCAS}/%' returning id`)) as { rows: unknown[] };
+    expect(meu.rows).toHaveLength(1);
+    expect((await db.query<{ public: boolean }>("select public from storage.buckets where id = 'avatars'")).rows[0].public).toBe(true);
+  });
+
+  it("o perfil só aceita foto da própria pasta, e o contato vê a foto na lista de conversas", async () => {
+    // Testes anteriores reaplicam a 0005, que recria a trava de colunas sem a foto; no banco real a ordem é sempre crescente.
+    await db.exec(readFileSync(join(__dirname, "../supabase/migrations/0010.sql"), "utf8"));
+    await expect(as(LUCAS, () => db.query(`update profiles set avatar_path = '${LUCAS}/abc123.jpg' where id = '${LUCAS}'`))).resolves.toBeTruthy();
+    await expect(as(LUCAS, () => db.query(`update profiles set avatar_path = '${MARIA}/abc123.jpg' where id = '${LUCAS}'`))).rejects.toThrow();
+    await expect(as(LUCAS, () => db.query(`update profiles set avatar_path = 'https://fora.com/x.jpg' where id = '${LUCAS}'`))).rejects.toThrow();
+    // Maria bloqueou o Lucas num teste anterior; Eva conversa com ele.
+    const r = await as(EVA, () => db.query<{ other_photo: string | null }>(`select other_photo from conversation_overview() where other_id = '${LUCAS}'`)) as { rows: { other_photo: string | null }[] };
+    expect(r.rows[0].other_photo).toBe(`${LUCAS}/abc123.jpg`);
+    await as(LUCAS, () => db.query(`update profiles set avatar_path = null where id = '${LUCAS}'`));
+    await db.exec(readFileSync(join(__dirname, "../supabase/migrations/0010.sql"), "utf8")); // idempotente
+  });
+});
+
+describe("LGPD (0011)", () => {
+  const NOVA = "00000000-0000-0000-0000-0000000000f1";
+  it("o cadastro registra o aceite e a maioridade quando a pessoa marcou", async () => {
+    await db.exec(`insert into auth.users (id, email, raw_user_meta_data) values ('${NOVA}', 'nova@x.com',
+      '{"username":"nova","display_name":"Nova","primary_language":"pt","privacidade_versao":"2026-12-02","maior_de_idade":"true"}')`);
+    const r = await db.query<{ privacidade_versao: string; maior_de_idade: boolean; aceita: boolean }>(
+      `select privacidade_versao, maior_de_idade, privacidade_aceita_em is not null as aceita from profiles where id = '${NOVA}'`);
+    expect(r.rows[0]).toEqual({ privacidade_versao: "2026-12-02", maior_de_idade: true, aceita: true });
+    const antigo = await db.query<{ privacidade_versao: string | null }>(`select privacidade_versao from profiles where id = '${EVA}'`);
+    expect(antigo.rows[0].privacidade_versao).toBeNull();
+  });
+
+  it("o app não grava o aceite direto; só pela função, com versão válida", async () => {
+    await expect(as(EVA, () => db.query(`update profiles set privacidade_versao = '2026-12-02', maior_de_idade = true where id = '${EVA}'`))).rejects.toThrow(/coluna_bloqueada/);
+    await expect(as(EVA, () => db.query(`select aceitar_privacidade('qualquer')`))).rejects.toThrow(/versao_invalida/);
+    await as(EVA, () => db.query(`select aceitar_privacidade('2026-12-02')`));
+    const r = await db.query<{ privacidade_versao: string; maior_de_idade: boolean }>(`select privacidade_versao, maior_de_idade from profiles where id = '${EVA}'`);
+    expect(r.rows[0]).toEqual({ privacidade_versao: "2026-12-02", maior_de_idade: true });
+    await expect(as(null, () => db.query(`select aceitar_privacidade('2026-12-02')`))).rejects.toThrow();
+  });
+
+  it("pedidos de privacidade: cada um cria e vê só os próprios, até 5 por dia", async () => {
+    await as(LUCAS, () => db.query(`insert into privacidade_pedidos (tipo, mensagem) values ('duvida', 'Quais dados vocês guardam?')`));
+    await expect(as(LUCAS, () => db.query(`insert into privacidade_pedidos (user_id, tipo, mensagem) values ('${MARIA}', 'outro', 'x')`))).rejects.toThrow();
+    await expect(as(LUCAS, () => db.query(`insert into privacidade_pedidos (tipo, mensagem, status) values ('outro', 'x', 'respondido')`))).rejects.toThrow();
+    const dela = await as(MARIA, () => db.query(`select * from privacidade_pedidos`)) as { rows: unknown[] };
+    expect(dela.rows).toHaveLength(0);
+    for (let i = 0; i < 4; i++) await as(LUCAS, () => db.query(`insert into privacidade_pedidos (tipo, mensagem) values ('outro', 'pedido ${i}')`));
+    await expect(as(LUCAS, () => db.query(`insert into privacidade_pedidos (tipo, mensagem) values ('outro', 'sexto')`))).rejects.toThrow();
+    const meus = await as(LUCAS, () => db.query(`select * from privacidade_pedidos`)) as { rows: unknown[] };
+    expect(meus.rows).toHaveLength(5);
+  });
+
+  it("excluir a conta apaga perfil, mensagens, amizades e pedidos em cascata", async () => {
+    const conta = async () => (await db.query<{ n: number }>(`select
+      (select count(*) from profiles where id = '${LUCAS}') + (select count(*) from messages where sender_id = '${LUCAS}')
+      + (select count(*) from friendships where '${LUCAS}' in (requester_id, addressee_id))
+      + (select count(*) from privacidade_pedidos where user_id = '${LUCAS}')
+      + (select count(*) from conversation_members where user_id = '${LUCAS}') as n`)).rows[0].n;
+    expect(Number(await conta())).toBeGreaterThan(5);
+    await db.exec(`delete from auth.users where id = '${LUCAS}'`); // o mesmo que auth.admin.deleteUser faz
+    expect(Number(await conta())).toBe(0);
+    await db.exec(readFileSync(join(__dirname, "../supabase/migrations/0011.sql"), "utf8")); // idempotente
   });
 });

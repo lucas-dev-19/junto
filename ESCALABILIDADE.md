@@ -12,6 +12,7 @@
 | **Gemini Live** (voz traduzida) | Sessões simultâneas por projeto, por nível de uso | poucas (preview é mais restrito) | Ligar a cobrança (Tier 1) e subir de nível (Tier 2: US$ 100 pagos + 3 dias; Tier 3: US$ 1.000 + 30 dias). **Leia o limite exato do modelo de tradução em AI Studio > Rate limits** |
 | Gemini (limite de gasto) | Teto por 10 min: Tier 1 US$ 10, Tier 2 US$ 50, Tier 3 US$ 200 | n/a | Acompanhar o gasto; o teto devolve erro 429 |
 | **TURN** (chamada entre redes diferentes) | Dados enviados pela Cloudflare | 1.000 GB/mês grátis, depois US$ 0,05/GB | Ver conta abaixo |
+| Supabase Storage (fotos de perfil) | Espaço e tráfego | 1 GB guardado, 5 GB/mês de tráfego (dividido com o resto do projeto) | Foto de ~20 KB: 1 GB ≈ 50 mil fotos. Com o cache de 1 ano no navegador, o tráfego é baixo |
 | **Hospedagem** | Vercel Hobby é para uso pessoal/não comercial (confira os termos) | n/a | Vercel Pro para produção |
 
 ## 2. Contas de capacidade (premissas explícitas)

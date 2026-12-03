@@ -1,23 +1,52 @@
 @import "tailwindcss";
 @import "@fontsource-variable/manrope";
 
-/* Tema do Junto: verde-sálvia com azul-marinho. "perigo" é a única cor fora da dupla: só para erro e ação destrutiva. */
+/*
+ * Tema do Junto: verde-sálvia com azul-marinho, em tons quentes e suaves (fundo creme, marinho menos sério).
+ * "perigo" é a única cor fora da dupla: só para erro e ação destrutiva.
+ * Tokens com papel fixo:
+ *   cartao  = superfície de cartões, painéis e campos (no lugar de bg-white);
+ *   realce  = texto e links em marinho (fica claro no modo escuro, onde o marinho de fundo não teria contraste);
+ *   noite   = sempre escuro, nos dois modos: fundo da chamada e texto sobre sálvia.
+ * O modo escuro troca os valores em :root[data-tema="escuro"] (o script de src/lib/tema.ts escolhe antes da página aparecer).
+ */
 @theme {
-  --color-marinho: #1F3A5F;
-  --color-marinho-escuro: #152A47;
-  --color-marinho-claro: #E4EBF4;
-  --color-salvia: #9CB59A;
-  --color-salvia-escura: #4A6B4F;
-  --color-salvia-clara: #E5EDE1;
-  --color-fundo: #F5F8F3;
-  --color-tinta: #132238;
-  --color-tinta-suave: #4F5D6E;
-  --color-perigo: #B3413A;
+  --color-marinho: #2B4A6F;
+  --color-marinho-escuro: #213B5A;
+  --color-marinho-claro: #E5ECF4;
+  --color-salvia: #A8C3A0;
+  --color-salvia-escura: #4E7454;
+  --color-salvia-clara: #EBF2E6;
+  --color-fundo: #FAF7F1;
+  --color-cartao: #FFFDF9;
+  --color-tinta: #1F2D3D;
+  --color-tinta-suave: #5A6573;
+  --color-realce: #2B4A6F;
+  --color-noite: #18222E;
+  --color-perigo: #B6493F;
   --font-sans: "Manrope Variable", ui-sans-serif, system-ui, sans-serif;
+}
+:root { color-scheme: light; }
+:root[data-tema="escuro"] {
+  color-scheme: dark;
+  --color-marinho: #3F6694;
+  --color-marinho-escuro: #36598A;
+  --color-marinho-claro: #243349;
+  --color-salvia: #A8C3A0;
+  --color-salvia-escura: #5F8B66;
+  --color-salvia-clara: #233229;
+  --color-fundo: #121921;
+  --color-cartao: #1B2430;
+  --color-tinta: #E7ECF0;
+  --color-tinta-suave: #A4AFBB;
+  --color-realce: #A9C2E0;
+  --color-noite: #0F161F;
+  --color-perigo: #C95A50;
 }
 html, body { height: 100%; }
 body { background: var(--color-fundo); color: var(--color-tinta); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
-:focus-visible { outline: 3px solid var(--color-marinho); outline-offset: 2px; border-radius: 8px; }
+::placeholder { color: var(--color-tinta-suave); opacity: .8; }
+:focus-visible { outline: 3px solid var(--color-realce); outline-offset: 2px; border-radius: 8px; }
 /* Em fundo escuro (chamada, chamada recebida, painel do login), o foco em marinho sumiria. */
 .escuro :focus-visible { outline-color: var(--color-salvia); }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

@@ -138,7 +138,10 @@ Na dúvida se algo custa, pergunte antes de fazer.
 ## 9. Código e qualidade
 
 - Faça mudanças pequenas e focadas. Não recrie o projeto, não mude o design sem necessidade e não remova funcionalidades.
-- Cores: verde-sálvia com azul-marinho, tokens em `src/app/globals.css` (`marinho`, `salvia`, `fundo`, `tinta`). `perigo` é a única cor fora da dupla e serve só para erro e ação destrutiva. Sálvia nunca vira cor de texto sobre fundo claro (contraste baixo).
+- Cores: verde-sálvia com azul-marinho, em tons quentes e acolhedores. Tokens em `src/app/globals.css` (`marinho`, `salvia`, `fundo`, `cartao`, `tinta`, `realce`, `noite`). `perigo` é a única cor fora da dupla e serve só para erro e ação destrutiva. Sálvia nunca vira cor de texto sobre fundo claro (contraste baixo).
+- Modo escuro: todo token de cor tem valor em `:root[data-tema="escuro"]`, e um teste confere isso. Não use `bg-white` nem cor fixa em hexadecimal para superfícies: use `bg-cartao`. Texto e link em marinho usam `text-realce`. Fundo que é sempre escuro (chamada) e texto sobre sálvia usam `noite`.
+- LGPD: todo dado pessoal novo, provedor novo ou uso novo de dados precisa entrar em `src/app/privacidade/page.tsx`, na exportação (`/api/conta/dados`) e na exclusão da conta (tabela nova com `on delete cascade` para `profiles`; arquivo novo no Storage apagado em `/api/conta/excluir`). Mudança relevante na política: troque `VERSAO_PRIVACIDADE`. Nunca pré-marque caixa de consentimento.
+- Foto de perfil: o banco guarda só o caminho (`<id>/<nome>.jpg`) no bucket `avatars`, nunca uma URL livre.
 - Não instale dependência sem necessidade.
 - Atualize a documentação quando mudar o comportamento:
   - `README.md` para visão geral e como rodar;

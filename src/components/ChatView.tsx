@@ -147,9 +147,9 @@ export function ChatView({ conversationId, meId, myLanguage, other }: { conversa
 
   return (
     <>
-      <header className="flex items-center gap-3 border-b border-marinho/10 bg-white p-3">
+      <header className="flex items-center gap-3 border-b border-marinho/10 bg-cartao p-3">
         <Link href="/" className="rounded-full p-2 text-xl md:hidden" aria-label="Voltar">←</Link>
-        <Avatar name={other.display_name} color={other.avatar_color} />
+        <Avatar name={other.display_name} color={other.avatar_color} photo={other.avatar_path} />
         <div className="min-w-0 flex-1">
           <p className="truncate font-extrabold">{other.display_name}</p>
           <p className="text-xs text-tinta-suave">Fala {languageName(other.primary_language)} · {live ? "conectado" : "reconectando…"}</p>
@@ -158,7 +158,7 @@ export function ChatView({ conversationId, meId, myLanguage, other }: { conversa
         <Button variant="primary" onClick={() => startCall(true)} aria-label="Chamada de vídeo">Vídeo</Button>
         <details className="relative">
           <summary className="cursor-pointer list-none rounded-full px-3 py-2 text-xl" aria-label="Mais opções">⋯</summary>
-          <div className="absolute right-0 z-10 mt-1 w-44 rounded-2xl bg-white p-1 text-sm font-semibold shadow-lg ring-1 ring-marinho/10">
+          <div className="absolute right-0 z-10 mt-1 w-44 rounded-2xl bg-cartao p-1 text-sm font-semibold shadow-lg ring-1 ring-marinho/10">
             <button onClick={report} className="block w-full rounded-xl px-3 py-2 text-left hover:bg-salvia-clara">Denunciar</button>
             <button onClick={block} className="block w-full rounded-xl px-3 py-2 text-left text-perigo hover:bg-salvia-clara">Bloquear</button>
           </div>
@@ -195,7 +195,7 @@ export function ChatView({ conversationId, meId, myLanguage, other }: { conversa
       </div>
 
       {err && <p role="alert" className="px-4 pb-1 text-sm font-semibold text-perigo">{err}</p>}
-      <form onSubmit={(e) => send(e)} className="flex gap-2 border-t border-marinho/10 bg-white p-3">
+      <form onSubmit={(e) => send(e)} className="flex gap-2 border-t border-marinho/10 bg-cartao p-3">
         <input aria-label="Mensagem" value={text} onChange={(e) => setText(e.target.value)} maxLength={4000} placeholder={`Escreva em ${languageName(myLanguage)}`} className="min-w-0 flex-1 rounded-full bg-fundo px-5 py-3 outline-none focus:ring-2 focus:ring-marinho/40" />
         <Button type="submit" disabled={!text.trim()}>Enviar</Button>
       </form>

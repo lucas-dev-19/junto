@@ -60,7 +60,7 @@ export function Shell({ me, children }: { me: Profile; children: React.ReactNode
 
   return (
     <div className="flex h-dvh">
-      <aside className={`${inChat ? "hidden md:flex" : "flex"} w-full flex-col border-r border-marinho/10 bg-white md:w-80 md:shrink-0`}>
+      <aside className={`${inChat ? "hidden md:flex" : "flex"} w-full flex-col border-r border-marinho/10 bg-cartao md:w-80 md:shrink-0`}>
         <header className="flex items-center justify-between p-4"><Logo size={30} />
           <span className={`flex items-center gap-1.5 text-xs font-semibold ${online ? "text-tinta-suave" : "text-perigo"}`}>
             <span className={`h-2 w-2 rounded-full ${online ? "bg-salvia-escura" : "bg-perigo pulso"}`} />{online ? "Online" : "Reconectando…"}
@@ -71,7 +71,7 @@ export function Shell({ me, children }: { me: Profile; children: React.ReactNode
           {filtered.length === 0 && <p className="p-4 text-sm text-tinta-suave">{convs.length ? "Nenhuma conversa encontrada." : "Ainda sem conversas. Adicione um amigo em Contatos para começar."}</p>}
           {filtered.map((c) => (
             <Link key={c.conversation_id} href={`/c/${c.conversation_id}`} className={`flex items-center gap-3 rounded-2xl p-3 ${pathname === `/c/${c.conversation_id}` ? "bg-marinho-claro" : "hover:bg-salvia-clara"}`}>
-              <Avatar name={c.other_name} color={c.other_color} />
+              <Avatar name={c.other_name} color={c.other_color} photo={c.other_photo} />
               <span className="min-w-0 flex-1">
                 <span className="block truncate font-bold">{c.other_name}</span>
                 <span className="block truncate text-sm text-tinta-suave">{c.last_text ?? "Diga olá 👋"}</span>
@@ -81,7 +81,7 @@ export function Shell({ me, children }: { me: Profile; children: React.ReactNode
           ))}
         </nav>
         <footer className="flex items-center gap-1 border-t border-marinho/10 p-3 text-sm font-bold">
-          <Link href="/contatos" className="relative flex-1 rounded-full px-3 py-2 text-center hover:bg-salvia-clara">Contatos{pending > 0 && <span className="ml-1 rounded-full bg-salvia px-1.5 text-xs text-tinta">{pending}</span>}</Link>
+          <Link href="/contatos" className="relative flex-1 rounded-full px-3 py-2 text-center hover:bg-salvia-clara">Contatos{pending > 0 && <span className="ml-1 rounded-full bg-salvia px-1.5 text-xs text-noite">{pending}</span>}</Link>
           <Link href="/perfil" className="flex-1 rounded-full px-3 py-2 text-center hover:bg-salvia-clara">Perfil</Link>
           <Link href="/configuracoes" className="flex-1 rounded-full px-3 py-2 text-center hover:bg-salvia-clara">Ajustes</Link>
         </footer>
