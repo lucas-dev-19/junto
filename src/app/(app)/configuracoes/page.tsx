@@ -1,6 +1,5 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui";
@@ -25,7 +24,6 @@ export default function SettingsPage() {
   async function logout() { await supabase.auth.signOut(); router.replace("/login"); router.refresh(); }
   return (
     <div className="flex-1 overflow-y-auto p-5"><div className="mx-auto max-w-md space-y-8">
-      <Link href="/" className="text-sm font-bold text-realce md:hidden">← Conversas</Link>
       <h1 className="text-2xl font-extrabold">Ajustes</h1>
       <section className="rounded-3xl bg-cartao p-5 ring-1 ring-marinho/10"><h2 className="font-extrabold">Aparência</h2>
         <p className="mt-1 text-sm text-tinta-suave">No automático, o Junto acompanha o modo claro ou escuro do seu aparelho.</p>
