@@ -181,3 +181,17 @@ export function classifyLiveClose(code: number, reason: string): { reason: Trans
   // 1000/1001 (fim normal da conexão, ex. limite de ~10 min), 1006 (rede), 1011 (erro interno): reconectar.
   return { reason: code === 1006 ? "network" : "unavailable", retry: true };
 }
+
+/** Limites de cota (do Gemini grátis ou do próprio Junto): repetir logo não adianta, espera mais. */
+export function erroDeCota(reason: TranslationErrorReason): boolean {
+  return reason === "rate_limited" || reason === "throttled" || reason === "daily_limit";
+}
+
+/**
+ * Quanto esperar antes de reabrir a tradução, em ms. A tradução nunca desiste enquanto a chamada durar:
+ * 1 s, 2 s, 4 s, 8 s, 16 s e depois a cada 30 s. Limite de cota espera pelo menos 30 s (ou o Retry-After, até 5 min).
+ */
+export function esperaReconexao(tentativa: number, reason: TranslationErrorReason, retryAfterSec?: number): number {
+  if (erroDeCota(reason)) return Math.min(300_000, Math.max(30_000, (retryAfterSec ?? 0) * 1000));
+  return Math.min(30_000, 1000 * 2 ** Math.max(0, tentativa - 1));
+}

@@ -55,12 +55,15 @@ export function Shell({ me, children }: { me: Profile; children: React.ReactNode
     return () => { supabase.removeChannel(ch); };
   }, [supabase, me.id, convKey, scheduleLoad]);
 
-  const inChat = pathname.startsWith("/c/") || pathname.startsWith("/chamada/");
+  // Celular: uma coluna só. A lista de conversas é a tela inicial; qualquer outra (chat, chamada, Contatos, Perfil,
+  // Ajustes) ocupa a tela toda. Antes só chat e chamada apareciam, e as abas do rodapé não abriam nada no celular.
+  const naLista = pathname === "/";
+  const naAba = ABAS.some((a) => a.href === pathname);
   const filtered = convs.filter((c) => (c.other_name + c.other_username).toLowerCase().includes(q.toLowerCase()));
 
   return (
     <div className="flex h-dvh">
-      <aside className={`${inChat ? "hidden md:flex" : "flex"} w-full flex-col border-r border-marinho/10 bg-cartao md:w-80 md:shrink-0`}>
+      <aside className={`${naLista ? "flex" : "hidden md:flex"} w-full flex-col border-r border-marinho/10 bg-cartao md:w-80 md:shrink-0`}>
         <header className="flex items-center justify-between p-4"><Logo size={30} />
           <span className={`flex items-center gap-1.5 text-xs font-semibold ${online ? "text-tinta-suave" : "text-perigo"}`}>
             <span className={`h-2 w-2 rounded-full ${online ? "bg-salvia-escura" : "bg-perigo pulso"}`} />{online ? "Online" : "Reconectando…"}
@@ -80,15 +83,39 @@ export function Shell({ me, children }: { me: Profile; children: React.ReactNode
             </Link>
           ))}
         </nav>
-        <footer className="flex items-center gap-1 border-t border-marinho/10 p-3 text-sm font-bold">
-          <Link href="/contatos" className="relative flex-1 rounded-full px-3 py-2 text-center hover:bg-salvia-clara">Contatos{pending > 0 && <span className="ml-1 rounded-full bg-salvia px-1.5 text-xs text-noite">{pending}</span>}</Link>
-          <Link href="/perfil" className="flex-1 rounded-full px-3 py-2 text-center hover:bg-salvia-clara">Perfil</Link>
-          <Link href="/configuracoes" className="flex-1 rounded-full px-3 py-2 text-center hover:bg-salvia-clara">Ajustes</Link>
-        </footer>
+        <Abas pathname={pathname} pending={pending} />
       </aside>
-      <main className={`${inChat ? "flex" : "hidden md:flex"} min-w-0 flex-1 flex-col`}>{children}</main>
+      <main className={`${naLista ? "hidden md:flex" : "flex"} min-w-0 flex-1 flex-col`}>
+        {children}
+        {/* Celular: nas abas (Contatos, Perfil, Ajustes) a barra continua embaixo, com Conversas para voltar. */}
+        {naAba && <div className="md:hidden"><Abas pathname={pathname} pending={pending} conversas /></div>}
+      </main>
       <IncomingCall me={me} onAccepted={(id) => router.push(`/chamada/${id}`)} />
     </div>
+  );
+}
+
+const ABAS = [
+  { href: "/contatos", nome: "Contatos" },
+  { href: "/perfil", nome: "Perfil" },
+  { href: "/configuracoes", nome: "Ajustes" },
+];
+
+/** Barra de abas. No celular, dentro das abas, ganha "Conversas" para voltar à lista. */
+function Abas({ pathname, pending, conversas = false }: { pathname: string; pending: number; conversas?: boolean }) {
+  const itens = conversas ? [{ href: "/", nome: "Conversas" }, ...ABAS] : ABAS;
+  return (
+    <nav aria-label="Abas" className="flex items-center gap-1 border-t border-marinho/10 bg-cartao p-3 text-sm font-bold" style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}>
+      {itens.map((a) => {
+        const ativa = pathname === a.href;
+        return (
+          <Link key={a.href} href={a.href} aria-current={ativa ? "page" : undefined}
+            className={`relative flex-1 rounded-full px-2 py-2 text-center transition ${ativa ? "bg-marinho-claro text-realce" : "hover:bg-salvia-clara"}`}>
+            {a.nome}{a.href === "/contatos" && pending > 0 && <span className="ml-1 rounded-full bg-salvia px-1.5 text-xs text-noite">{pending}</span>}
+          </Link>
+        );
+      })}
+    </nav>
   );
 }
 export { Button };

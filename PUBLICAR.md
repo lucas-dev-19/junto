@@ -93,6 +93,16 @@ Depois que tudo funcionar, apague os tokens antigos do Supabase e da Cloudflare 
 
 Para só conferir, sem mudar nada, use `npm run publicar:checar`.
 
+## E-mail (recuperar senha)
+
+- `npm run email:configurar` corrige o endereço do site no PRINCIPAL e, com o SMTP ligado, deixa os e-mails do login em português nos dois Supabase, com o assunto **Senha Junto** no e-mail de senha. O Supabase grátis não deixa mudar assunto nem texto sem SMTP próprio.
+- O envio padrão do Supabase só entrega para membros da organização no Supabase e no máximo 2 por hora. Para qualquer pessoa receber o e-mail, o projeto precisa de um servidor de envio (SMTP) próprio. A opção grátis recomendada é a **Brevo**: 300 e-mails por dia, sem cartão e sem domínio próprio.
+- Para ligar:
+  1. Crie a conta grátis em brevo.com com o e-mail que vai aparecer como remetente e confirme o e-mail.
+  2. Em **SMTP & API → SMTP**, gere uma chave SMTP.
+  3. Ponha no `.env.local`: `SMTP_HOST=smtp-relay.brevo.com`, `SMTP_PORTA=587`, `SMTP_USUARIO` (o login SMTP que a Brevo mostra), `SMTP_SENHA` (a chave SMTP) e `SMTP_REMETENTE` (o e-mail confirmado).
+  4. Rode `npm run email:configurar`. Ele grava o SMTP nos dois Supabase e sobe o limite para 60 e-mails por hora.
+
 ## Testar no localhost
 
 1. `npm run dev` e abra http://localhost:3000.

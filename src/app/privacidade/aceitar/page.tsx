@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/client";
 import { AuthShell } from "@/components/AuthShell";
 import { Button } from "@/components/ui";
 import { VERSAO_PRIVACIDADE } from "@/lib/privacidade";
+import { caminhoInterno } from "@/lib/redirect";
 import { CaixasDeAceite } from "@/components/CaixasDeAceite";
 import { ExcluirConta } from "@/components/ExcluirConta";
 
@@ -17,7 +18,7 @@ export default function AceitarPage() {
   const [erro, setErro] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // A página é pública no middleware (fica sob /privacidade); sem login, vai para o login e volta.
-  useEffect(() => { void supabase.auth.getUser().then(({ data }) => { if (!data.user) router.replace("/login?next=/privacidade/aceitar"); }); }, [supabase, router]);
+  useEffect(() => { void supabase.auth.getUser().then(({ data }) => { if (!data.user) router.replace(`/login?next=${encodeURIComponent("/privacidade/aceitar" + location.search)}`); }); }, [supabase, router]);
 
   async function aceitar(e: React.FormEvent) {
     e.preventDefault(); setErro(null);
@@ -26,7 +27,8 @@ export default function AceitarPage() {
     const { error } = await supabase.rpc("aceitar_privacidade", { p_versao: VERSAO_PRIVACIDADE });
     setBusy(false);
     if (error) return setErro("Não foi possível registrar. Tente de novo.");
-    router.replace("/"); router.refresh();
+    // Volta para onde a pessoa ia (ex.: o link da chamada). Só caminhos deste site.
+    router.replace(caminhoInterno(new URLSearchParams(location.search).get("next"))); router.refresh();
   }
   async function sair() { await supabase.auth.signOut(); router.replace("/login"); router.refresh(); }
 

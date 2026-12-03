@@ -1,6 +1,5 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { LANGUAGES } from "@/lib/languages";
 import { BUCKET_FOTOS, CORES_AVATAR, caminhoFotoValido, corDoAvatar, novoCaminhoFoto, prepararFoto, problemaDaFoto } from "@/lib/avatar";
@@ -16,7 +15,8 @@ export default function ProfilePage() {
   const [enviando, setEnviando] = useState(false);
   const arquivo = useRef<HTMLInputElement>(null);
   useEffect(() => { (async () => {
-    const { data: { user } } = await supabase.auth.getUser();
+    // Sessão local: o middleware já validou o login; evita outra ida ao Supabase ao abrir a aba.
+    const { data: { session } } = await supabase.auth.getSession(); const user = session?.user;
     if (user) { const { data } = await supabase.from("profiles").select("id, username, display_name, primary_language, avatar_color, avatar_path").eq("id", user.id).single(); setP(data); }
   })(); }, [supabase]);
   if (!p) return <div className="m-auto text-tinta-suave">Carregando…</div>;
@@ -72,7 +72,6 @@ export default function ProfilePage() {
   const cor = corDoAvatar(p.avatar_color);
   return (
     <div className="flex-1 overflow-y-auto p-5"><form onSubmit={save} className="mx-auto max-w-md space-y-5">
-      <Link href="/" className="text-sm font-bold text-realce md:hidden">← Conversas</Link>
       <h1 className="text-2xl font-extrabold">Seu perfil</h1>
       <section className="flex items-center gap-4 rounded-3xl bg-cartao p-4 ring-1 ring-marinho/10">
         <button type="button" onClick={() => arquivo.current?.click()} disabled={enviando} aria-label="Escolher foto de perfil"

@@ -133,6 +133,7 @@ Na dúvida se algo custa, pergunte antes de fazer.
 - O modelo de voz transmite sem parar e não envia fim de turno. As legendas fecham por frase.
 - Nunca acelere a voz traduzida (`playbackRate`): isso deixa a voz aguda e estraga o timbre parecido com o de quem falou, que o próprio modelo tenta manter. Para o atraso não crescer, corte pausas (`trimSilence`).
 - Clonar a voz de verdade (voz replicada do Google) exige projeto pago no Gemini: só com a aprovação do Lucas (regra do dinheiro).
+- A tradução de voz nunca desiste enquanto a chamada durar (`src/lib/realtime-translation.ts`): renova a sessão no `goAway` antes de a antiga cair e reconecta com espera crescente (`esperaReconexao`). Não volte a pôr limite de tentativas. Só a chamada encerrada (403) para a tradução.
 - Para conferir a chave e os modelos reais, use `npm run testar:gemini`. Ele gasta um pouco da cota gratuita.
 
 ## 9. Código e qualidade
@@ -141,6 +142,8 @@ Na dúvida se algo custa, pergunte antes de fazer.
 - Cores: verde-sálvia com azul-marinho, em tons quentes e acolhedores. Tokens em `src/app/globals.css` (`marinho`, `salvia`, `fundo`, `cartao`, `tinta`, `realce`, `noite`). `perigo` é a única cor fora da dupla e serve só para erro e ação destrutiva. Sálvia nunca vira cor de texto sobre fundo claro (contraste baixo).
 - Modo escuro: todo token de cor tem valor em `:root[data-tema="escuro"]`, e um teste confere isso. Não use `bg-white` nem cor fixa em hexadecimal para superfícies: use `bg-cartao`. Texto e link em marinho usam `text-realce`. Fundo que é sempre escuro (chamada) e texto sobre sálvia usam `noite`.
 - LGPD: todo dado pessoal novo, provedor novo ou uso novo de dados precisa entrar em `src/app/privacidade/page.tsx`, na exportação (`/api/conta/dados`) e na exclusão da conta (tabela nova com `on delete cascade` para `profiles`; arquivo novo no Storage apagado em `/api/conta/excluir`). Mudança relevante na política: troque `VERSAO_PRIVACIDADE`. Nunca pré-marque caixa de consentimento.
+- Páginas e layouts do app pegam o usuário com `idDoUsuario()` (`src/lib/supabase/usuario.ts`), que lê o id já verificado pelo middleware. Não chame `auth.getUser()` neles: cada chamada é uma ida a mais ao Supabase e deixa a navegação lenta. Rotas de API continuam com `auth.getUser()`.
+- Celular: uma coluna só. A lista de conversas aparece só em `/`; as outras telas ocupam a tela toda, e as abas ficam embaixo.
 - Foto de perfil: o banco guarda só o caminho (`<id>/<nome>.jpg`) no bucket `avatars`, nunca uma URL livre.
 - Não instale dependência sem necessidade.
 - Atualize a documentação quando mudar o comportamento:
@@ -181,4 +184,5 @@ Na dúvida se algo custa, pergunte antes de fazer.
 | `npm run migrations:verificar` | confere os nomes das migrations |
 | `npm run contas:teste` | cria ou repara duas contas de teste, em português e espanhol, já amigas e com conversa aberta, no Supabase TESTE |
 | `npm run testar:gemini` | testa o Gemini real com a chave do `.env.local` |
+| `npm run email:configurar` | assunto e texto dos e-mails do login ("Senha Junto") nos dois Supabase e, se houver `SMTP_*` no `.env.local`, o servidor de envio |
 | `npm run publicar:checar` / `npm run publicar:configurar` | confere os tokens / faz a configuração inicial da publicação |
