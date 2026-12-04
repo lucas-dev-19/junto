@@ -17,7 +17,7 @@
 
 ## 2. Contas de capacidade (premissas explícitas)
 
-- **Voz traduzida:** uma chamada 1:1 com idiomas diferentes usa **2 sessões Gemini** (cada lado traduz o que ouve). Se 5% de 1000 estão em chamada ao mesmo tempo: 50 pessoas, 25 chamadas, **50 sessões**. Se 20%: **200 sessões**. Em grupo, cada pessoa abre uma sessão por interlocutor que fale outro idioma.
+- **Voz traduzida:** a tradução fica sempre ligada, mesmo com o mesmo idioma no perfil, então toda chamada 1:1 usa **2 sessões Gemini** (cada lado traduz o que ouve). Se 5% de 1000 estão em chamada ao mesmo tempo: 50 pessoas, 25 chamadas, **50 sessões**. Se 20%: **200 sessões**. Em grupo, cada pessoa abre uma sessão por interlocutor.
 - **TURN:** vídeo a ~700 kbps ≈ 5,3 MB/min por sentido. Chamada 1:1 passando pelo relay ≈ 10,5 MB/min cobrados. **1.000 GB ≈ 95 mil minutos de chamada com relay por mês.** Se 20% das chamadas precisam de relay (premissa), isso cobre ~475 mil minutos de chamada no total. Chamadas que conectam direto não consomem TURN.
 - **Banco:** 1000 pessoas × 50 mensagens/dia ≈ 50 mil mensagens/dia; com índices e traduções, ordem de 1,5 GB/mês (estimativa). O plano Pro inclui 8 GB.
 - **Tradução de texto:** 50 mil mensagens/dia ≈ 0,6 requisição/s em média; picos de 10x ≈ 6/s. Precisa de cobrança ligada no Gemini (o gratuito não sustenta).
@@ -64,6 +64,6 @@ Use k6 (gratuito) contra o app rodando no seu computador com `npm run publico`, 
 ## 7. Limites conhecidos (honestidade)
 
 - **Grupo em malha P2P:** vai até 4 pessoas (cada um envia vídeo para cada um). Mais que isso exige um SFU (por exemplo Cloudflare Realtime ou LiveKit). É a evolução natural, não está feito.
-- **Uma sessão Gemini por interlocutor** em chamada de grupo: o custo e a cota crescem com o número de pessoas que falam idiomas diferentes.
+- **Uma sessão Gemini por interlocutor** em chamada de grupo: o custo e a cota crescem com o número de pessoas na chamada.
 - **Sem registro de erros centralizado** (Sentry etc.): não adicionei dependência nova. Os erros de tela vão ao console do navegador; os do servidor, aos logs da Vercel.
 - **Não foi medido sob carga real:** tudo acima é projeto e teste automatizado; só o teste de carga confirma os números.
