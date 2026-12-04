@@ -356,7 +356,9 @@ describe("sala de chamada (grupo)", () => {
     expect(languageLine({ ...base, translation: "translating" })).toBe("Fala Espanhol · você ouve em Português");
     expect(languageLine({ ...base, translation: "connecting" })).toMatch(/preparando/);
     expect(languageLine({ ...base, translation: "unavailable" })).toMatch(/indisponível/);
-    expect(languageLine({ ...base, language: "pt", translation: "off" })).toBe("Fala Português · sem tradução");
+    expect(languageLine({ ...base, language: "pt", translation: "off" })).toBe("Fala Português");
+    // Mesmo idioma no perfil: a tradução continua ligada (o perfil pode estar errado).
+    expect(languageLine({ ...base, language: "pt", translation: "translating" })).toBe("Tradução ativa · você ouve em Português");
     expect(languageLine({ self: true, language: "pt", myLanguage: "pt", translation: "off" })).toBe("Você fala Português");
   });
   it("com atraso acumulado, corta pausas em vez de acelerar (a voz não fica aguda)", () => {

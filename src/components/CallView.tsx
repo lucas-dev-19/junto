@@ -57,7 +57,7 @@ export function CallView({ callId, conversationId, meId, isCaller, initialStatus
 
   useEffect(() => {
     if (ended0) return;
-    let cancelled = false, finished = false, subscribed = false, groupMode = false;
+    let cancelled = false, finished = false, subscribed = false, groupMode = false, connectedOnce = false;
     let videoTrack: MediaStreamTrack | null = null, myStream: MediaStream | null = null;
     let autoCam = false;
     let camSource: MediaStreamTrack | null = null, flipper: { stop(): void } | null = null;
@@ -91,9 +91,13 @@ export function CallView({ callId, conversationId, meId, isCaller, initialStatus
       } catch { /* melhor esforço */ }
     };
 
-    /** Abre, troca ou fecha a tradução desta pessoa conforme o meu idioma e o dela. */
+    /**
+     * Abre ou troca a tradução desta pessoa para o meu idioma. Fica SEMPRE ligada enquanto houver áudio, mesmo com o
+     * mesmo idioma no perfil: o cadastro vem com Português marcado e muita gente não troca. O modelo detecta o idioma
+     * falado; se já for o meu, só repete a fala (echoTargetLanguage).
+     */
     const syncTranslation = (rt: Runtime) => {
-      const want = rt.audioTrack && rt.lang !== myLangRef.current ? myLangRef.current : null;
+      const want = rt.audioTrack ? myLangRef.current : null;
       if (rt.sessionLang === want && (want === null || rt.session)) return;
       if (rt.sessionLang === want && want !== null) return; // sessão já está sendo aberta
       rt.session?.close(); rt.session = null; rt.sessionLang = want;
@@ -172,7 +176,13 @@ export function CallView({ callId, conversationId, meId, isCaller, initialStatus
       };
       pc.onconnectionstatechange = () => {
         const s = pc.connectionState;
-        if (s === "connected") { patch(id, { conn: "connected" }); setEverConnected(true); announceCamera(); void tuneVideo(rt); }
+        if (s === "connected") {
+          patch(id, { conn: "connected" }); setEverConnected(true); connectedOnce = true; announceCamera(); void tuneVideo(rt);
+          // Quem entra pelo link (sem tocar em "Atender") deixava a chamada "tocando": depois de 45 s ela virava "perdida"
+          // e caía no meio da conversa, levando a tradução junto. Conectou = chamada atendida.
+          // (o .then é obrigatório: a consulta do Supabase só é enviada quando alguém espera o resultado)
+          supabase.from("calls").update({ status: "active", answered_at: new Date().toISOString() }).eq("id", callId).eq("status", "ringing").then(() => {}, () => {});
+        }
         else if (s === "disconnected") patch(id, { conn: "lost" });
         else if (s === "failed") {
           if (rts.size <= 1 && !groupMode) { setError("A conexão caiu."); void finish(true); } else removePeer(id);
@@ -375,7 +385,7 @@ export function CallView({ callId, conversationId, meId, isCaller, initialStatus
       if (isCaller && initialStatus === "ringing") {
         setTimeout(async () => {
           const { data } = await supabase.from("calls").select("status").eq("id", callId).single();
-          if (!cancelled && data?.status === "ringing") void finish(true, "missed");
+          if (!cancelled && !connectedOnce && data?.status === "ringing") void finish(true, "missed");
         }, RING_TIMEOUT_MS);
       }
     })();
