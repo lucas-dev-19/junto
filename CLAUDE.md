@@ -133,6 +133,7 @@ Na dúvida se algo custa, pergunte antes de fazer.
 - O modelo de voz transmite sem parar e não envia fim de turno. As legendas fecham por frase.
 - Nunca acelere a voz traduzida (`playbackRate`): isso deixa a voz aguda e estraga o timbre parecido com o de quem falou, que o próprio modelo tenta manter. Para o atraso não crescer, corte pausas (`trimSilence`).
 - Clonar a voz de verdade (voz replicada do Google) exige projeto pago no Gemini: só com a aprovação do Lucas (regra do dinheiro).
+- A tradução de voz fica sempre ligada, mesmo quando o perfil das duas pessoas tem o mesmo idioma: o cadastro vem com Português marcado e o perfil pode estar errado. O modelo detecta o idioma falado e, se já for o de quem ouve, repete a fala (`echoTargetLanguage`). Não volte a condicionar a tradução ao idioma do perfil.
 - A tradução de voz nunca desiste enquanto a chamada durar (`src/lib/realtime-translation.ts`): renova a sessão no `goAway` antes de a antiga cair e reconecta com espera crescente (`esperaReconexao`). Não volte a pôr limite de tentativas. Só a chamada encerrada (403) para a tradução.
 - Para conferir a chave e os modelos reais, use `npm run testar:gemini`. Ele gasta um pouco da cota gratuita.
 
