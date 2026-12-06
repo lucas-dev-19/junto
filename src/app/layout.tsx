@@ -5,7 +5,7 @@ import "./globals.css";
 export const metadata: Metadata = { title: "Junto — a conversa aproxima", description: "Converse com qualquer pessoa, em qualquer idioma." };
 export const viewport: Viewport = {
   width: "device-width", initialScale: 1,
-  themeColor: [{ media: "(prefers-color-scheme: light)", color: "#2B4A6F" }, { media: "(prefers-color-scheme: dark)", color: "#121921" }],
+  themeColor: [{ media: "(prefers-color-scheme: light)", color: "#5B4FE0" }, { media: "(prefers-color-scheme: dark)", color: "#100F1D" }],
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

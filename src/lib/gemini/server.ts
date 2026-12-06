@@ -75,9 +75,9 @@ export function buildLiveTranslationConfig(targetLanguage: string): LiveConnectC
     responseModalities: [Modality.AUDIO],
     inputAudioTranscription: {},
     outputAudioTranscription: {},
-    // Se o interlocutor já falar no meu idioma, o modelo repete a fala:
-    // o áudio original fica mudo durante a tradução, então nada se perde.
-    translationConfig: { targetLanguageCode: toLiveLanguageCode(targetLanguage), echoTargetLanguage: true },
+    // Se o interlocutor já falar no meu idioma, o modelo NÃO repete a fala: quem ouve recebe a voz original, sem atraso.
+    // O navegador só abafa o áudio original enquanto toca voz traduzida (onDublagem em realtime-translation.ts).
+    translationConfig: { targetLanguageCode: toLiveLanguageCode(targetLanguage), echoTargetLanguage: false },
   };
 }
 

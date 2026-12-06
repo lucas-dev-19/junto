@@ -41,7 +41,7 @@ export function CallTile({ view, self = false, myLanguage, captionsOn, avatarPx,
   const hasText = !!caption || !!source;
   const lang = self ? myLanguage : view.language;
   return (
-    <div className={`overflow-hidden bg-marinho ${view.speaking ? "ring-[0.3em] ring-inset ring-salvia" : ""} ${className}`}
+    <div className={`overflow-hidden bg-gradient-to-br from-marca-escura to-noite ${view.speaking ? "ring-[0.3em] ring-inset ring-acento" : ""} ${className}`}
       aria-label={self ? "Você" : view.name}>
       {view.video && <video ref={videoRef} autoPlay playsInline muted className={`absolute inset-0 h-full w-full object-cover ${showVideo ? "" : "hidden"}`} />}
       {!showVideo && (
@@ -53,7 +53,7 @@ export function CallTile({ view, self = false, myLanguage, captionsOn, avatarPx,
         </div>
       )}
       {view.speaking && !self && (
-        <p className="absolute left-[0.8em] top-[0.8em] rounded-full bg-salvia px-[0.8em] py-[0.25em] text-[0.8em] font-extrabold text-noite shadow">
+        <p className="absolute left-[0.8em] top-[0.8em] rounded-full bg-acento px-[0.8em] py-[0.25em] text-[0.8em] font-extrabold text-noite shadow">
           Falando em {languageName(view.language)}
         </p>
       )}
@@ -68,10 +68,10 @@ export function CallTile({ view, self = false, myLanguage, captionsOn, avatarPx,
           <p className="mb-[0.4em] text-center text-[0.7em] text-white/55">Legendas ligadas · aparecem quando {view.name} falar</p>
         )}
         {!self && view.translation === "unavailable" && view.notice && (
-          <p className="mb-[0.4em] text-[0.75em] font-semibold text-salvia-clara">{view.notice} Você está ouvindo o áudio original.</p>
+          <p className="mb-[0.4em] text-[0.75em] font-semibold text-acento">{view.notice} Você está ouvindo o áudio original.</p>
         )}
         <div className="flex items-center gap-[0.6em]">
-          <span aria-hidden className={`inline-block h-[0.65em] w-[0.65em] shrink-0 rounded-full ${view.speaking ? "animate-pulse bg-salvia" : "bg-white/40"}`} />
+          <span aria-hidden className={`inline-block h-[0.65em] w-[0.65em] shrink-0 rounded-full ${view.speaking ? "animate-pulse bg-acento" : "bg-white/40"}`} />
           <div className="min-w-0">
             <p className="truncate text-[0.95em] font-extrabold leading-tight">{self ? "Você" : view.name}</p>
             <p className="truncate text-[0.75em] text-white/85" lang={lang}>{languageLine({ self, language: view.language, myLanguage, translation: view.translation })}</p>

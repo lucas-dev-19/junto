@@ -4,7 +4,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import type { Profile } from "@/lib/types";
 import { PHASE_LABEL, type CallPhase } from "@/lib/call-state";
-import { openTranslationSession, type TranslationSession } from "@/lib/realtime-translation";
+import { openTranslationSession, preloadTranslation, type TranslationSession } from "@/lib/realtime-translation";
 import { isLanguage } from "@/lib/languages";
 import { CAMERA_FIRST_FRAME_MS, CAMERA_LOST_MESSAGE, CAMERA_NO_FRAMES_MESSAGE, CAMERA_OPEN_ATTEMPTS, CAMERA_RETRY_DELAY_MS, cameraErrorMessage, isTransientCameraError, parseCameraSignal, VIDEO_CONSTRAINTS, waitFirstFrame } from "@/lib/call-media";
 import { createFlippedTrack } from "@/lib/flip-video";
@@ -94,14 +94,14 @@ export function CallView({ callId, conversationId, meId, isCaller, initialStatus
     /**
      * Abre ou troca a tradução desta pessoa para o meu idioma. Fica SEMPRE ligada enquanto houver áudio, mesmo com o
      * mesmo idioma no perfil: o cadastro vem com Português marcado e muita gente não troca. O modelo detecta o idioma
-     * falado; se já for o meu, só repete a fala (echoTargetLanguage).
+     * falado; se já for o meu, não gera voz e o original toca sem atraso (echoTargetLanguage: false).
      */
     const syncTranslation = (rt: Runtime) => {
       const want = rt.audioTrack ? myLangRef.current : null;
       if (rt.sessionLang === want && (want === null || rt.session)) return;
       if (rt.sessionLang === want && want !== null) return; // sessão já está sendo aberta
       rt.session?.close(); rt.session = null; rt.sessionLang = want;
-      rt.translated.srcObject = null;
+      rt.translated.srcObject = null; rt.raw.muted = false;
       if (!want) { patch(rt.id, { translation: "off", caption: emptyCaption, captionAt: 0, notice: null }); return; }
       void openTranslationSession({
         callId, targetLanguage: want, input: rt.audioTrack!,
@@ -110,6 +110,8 @@ export function CallView({ callId, conversationId, meId, isCaller, initialStatus
         onCaption: (text, fin) => { if (rt.sessionLang !== want) return; update(rt.id, (v) => ({ ...v, captionAt: Date.now(), caption: fin ? { ...v.caption, final: [...v.caption.final.slice(-1), text], partial: "" } : { ...v.caption, partial: v.caption.partial + text } })); },
         onSourceCaption: (text) => { if (rt.sessionLang !== want) return; update(rt.id, (v) => ({ ...v, captionAt: Date.now(), caption: { ...v.caption, source: (v.caption.source + text).slice(-160) } })); },
         onAudio: (s) => { rt.translated.srcObject = s; rt.translated.play().catch(() => {}); },
+        // O original só fica mudo enquanto a voz traduzida toca: mesmo idioma, conexão ou falha = voz original, sem espera.
+        onDublagem: (on) => { if (rt.sessionLang === want) rt.raw.muted = on; },
       }).then((s) => { if (!s) return; if (finished || rt.sessionLang !== want || rts.get(rt.id) !== rt) s.close(); else rt.session = s; });
     };
 
@@ -409,8 +411,8 @@ export function CallView({ callId, conversationId, meId, isCaller, initialStatus
   const toggleFlip = () => { const v = !flipRef.current; flipRef.current = v; setFlip(v); try { localStorage.setItem("junto.flip", v ? "1" : "0"); } catch { /* ignore */ } api.current.flipChanged(); };
   useEffect(() => { myLangRef.current = myLang; api.current.languageChanged(); }, [myLang]);
   useEffect(() => { localStream.current?.getAudioTracks().forEach((t) => (t.enabled = !muted)); }, [muted]);
-  // O áudio original só é silenciado enquanto a tradução daquela pessoa está ativa ou sendo preparada.
-  useEffect(() => { runtimes.current.forEach((rt, id) => { const t = peers[id]?.translation; rt.raw.muted = t === "connecting" || t === "translating"; }); }, [peers]);
+  // O SDK da tradução começa a carregar assim que a tela abre, antes de a outra pessoa atender.
+  useEffect(() => { preloadTranslation(); }, []);
   useEffect(() => {
     const el = stageRef.current; if (!el) return;
     const ro = new ResizeObserver(() => setStage({ w: el.clientWidth, h: el.clientHeight }));
@@ -460,21 +462,21 @@ export function CallView({ callId, conversationId, meId, isCaller, initialStatus
         <p role="status" className="pointer-events-none absolute left-1/2 top-[0.7em] z-20 -translate-x-1/2 rounded-full bg-black/45 px-[0.9em] py-[0.25em] text-[0.8em] font-semibold backdrop-blur">{PHASE_LABEL[phase]}</p>
         {(error || cameraError) && <p role="alert" className="absolute inset-x-0 top-[2.6em] z-20 mx-auto w-fit max-w-[80%] rounded-full bg-perigo px-[1em] py-[0.3em] text-center text-[0.8em] font-semibold text-white">{error ?? cameraError}</p>}
 
-        {live ? (
-          <CallControls muted={muted} cameraOn={!!localVideo} cameraBusy={cameraBusy} captionsOn={captionsOn} flip={flip} language={myLang}
-            canInvite={slotsLeft > 0 && phase === "connected"}
-            onMute={() => setMuted((m) => !m)}
-            onCamera={async () => { setCameraBusy(true); try { await api.current.setCamera(!localVideo); } finally { setCameraBusy(false); } }}
-            onFlip={toggleFlip} onCaptions={() => setCaptionsOn((c) => !c)} onLanguage={() => setPanel("lang")} onInvite={() => setPanel("invite")} onHangup={() => api.current.hangup()} />
-        ) : (
-          <div className="absolute inset-x-0 bottom-[3em] z-30 flex justify-center"><Link href={`/c/${conversationId}`} className="rounded-full bg-salvia px-[1.5em] py-[0.8em] font-bold text-noite">Voltar à conversa</Link></div>
-        )}
         {live && panel === "lang" && <LanguageSheet current={myLang} onPick={(c) => { setMyLang(c); setPanel(null); }} onClose={() => setPanel(null)} />}
         {live && panel === "invite" && <InviteSheet callId={callId} meId={meId} slotsLeft={slotsLeft}
           excludeIds={[meId, ...Object.keys(peers), ...initialPeers.map((p) => p.id)]}
           onInvited={() => { setInvitedCount((n) => n + 1); api.current.invited(); }} onClose={() => setPanel(null)} />}
       </div>
-      <p className="px-[1em] py-[0.4em] text-center text-[0.7em] text-white/50">Use fones para evitar eco. As chamadas não são gravadas.</p>
+      {live ? (
+        <CallControls muted={muted} cameraOn={!!localVideo} cameraBusy={cameraBusy} captionsOn={captionsOn} flip={flip} language={myLang}
+          canInvite={slotsLeft > 0 && phase === "connected"}
+          onMute={() => setMuted((m) => !m)}
+          onCamera={async () => { setCameraBusy(true); try { await api.current.setCamera(!localVideo); } finally { setCameraBusy(false); } }}
+          onFlip={toggleFlip} onCaptions={() => setCaptionsOn((c) => !c)} onLanguage={() => setPanel("lang")} onInvite={() => setPanel("invite")} onHangup={() => api.current.hangup()} />
+      ) : (
+        <div className="flex justify-center py-[0.8em]"><Link href={`/c/${conversationId}`} className="rounded-full bg-acento px-[1.5em] py-[0.8em] font-bold text-noite">Voltar à conversa</Link></div>
+      )}
+      <p className="px-[1em] pb-[0.5em] text-center text-[0.68em] text-white/50" style={{ paddingBottom: "max(0.5em, env(safe-area-inset-bottom))" }}>Use fones para evitar eco. As chamadas não são gravadas.</p>
     </div>
   );
 }

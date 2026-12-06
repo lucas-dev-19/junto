@@ -38,7 +38,7 @@ export default function SignupPage() {
         <Field label="E-mail" type="email" autoComplete="email" required value={f.email} onChange={set("email")} />
         <Field label="Senha" type="password" autoComplete="new-password" required value={f.password} onChange={set("password")} />
         <label className="block text-sm font-semibold">Seu idioma principal
-          <select className="mt-1 w-full rounded-2xl border border-marinho/20 bg-cartao px-4 py-3 font-normal" value={f.primary_language} onChange={set("primary_language")}>
+          <select className="mt-1 w-full rounded-2xl border border-marca/20 bg-cartao px-4 py-3 font-normal" value={f.primary_language} onChange={set("primary_language")}>
             {LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.native}</option>)}
           </select>
         </label>

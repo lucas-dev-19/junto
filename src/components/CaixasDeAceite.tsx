@@ -8,11 +8,11 @@ export function CaixasDeAceite({ valor, onChange }: { valor: Aceite; onChange: (
   return (
     <div className="space-y-3 text-sm">
       <label className="flex items-start gap-3">
-        <input type="checkbox" required checked={valor.politica} onChange={(e) => onChange({ ...valor, politica: e.target.checked })} className="mt-1 h-4 w-4 shrink-0 accent-marinho" />
+        <input type="checkbox" required checked={valor.politica} onChange={(e) => onChange({ ...valor, politica: e.target.checked })} className="mt-1 h-4 w-4 shrink-0 accent-marca" />
         <span>Li e aceito a <Link href="/privacidade" target="_blank" className="font-semibold text-realce underline">Política de Privacidade</Link>, inclusive a tradução das mensagens e chamadas pelo Google Gemini (que, no plano gratuito, pode usar o conteúdo para melhorar os produtos dele) e a guarda dos dados nos Estados Unidos.</span>
       </label>
       <label className="flex items-start gap-3">
-        <input type="checkbox" required checked={valor.idade} onChange={(e) => onChange({ ...valor, idade: e.target.checked })} className="mt-1 h-4 w-4 shrink-0 accent-marinho" />
+        <input type="checkbox" required checked={valor.idade} onChange={(e) => onChange({ ...valor, idade: e.target.checked })} className="mt-1 h-4 w-4 shrink-0 accent-marca" />
         <span>Tenho 18 anos ou mais.</span>
       </label>
     </div>

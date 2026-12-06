@@ -3,7 +3,7 @@ import type { LiveConnectConfig, LiveServerMessage, Session } from "@google/gena
 import type { TranslationState } from "./call-state";
 import { isTranslationErrorReason, reconnectingMessage, translationErrorMessage, type TranslationErrorReason } from "./translation/errors";
 import {
-  base64ToPcm16, CaptionAccumulator, classifyLiveClose, erroDeCota, esperaReconexao, int16ToBase64, LIVE_INPUT_RATE, LIVE_OUTPUT_RATE, parsePcmRate, Pcm16Downsampler, pcm16ToFloat32, silenceTrimFor, trimSilence,
+  base64ToPcm16, CaptionAccumulator, classifyLiveClose, erroDeCota, esperaReconexao, int16ToBase64, LIVE_INPUT_RATE, LIVE_OUTPUT_RATE, parsePcmRate, Pcm16Downsampler, pcm16ToFloat32, silenceTrimFor, temVoz, trimSilence,
 } from "./gemini/live-audio";
 
 export type TranslationSession = { close(): void };
@@ -14,6 +14,11 @@ type Handlers = {
   /** Texto do que a pessoa disse, no idioma original (transcrição de entrada). */
   onSourceCaption?(text: string): void;
   onAudio(stream: MediaStream): void;
+  /**
+   * true enquanto há voz traduzida tocando (e um instante depois): quem usa abafa o áudio original só nesse intervalo.
+   * Quando a pessoa já fala o meu idioma, o modelo não gera voz (echoTargetLanguage: false) e o original toca sem atraso.
+   */
+  onDublagem?(ativa: boolean): void;
   /** Mensagem compreensível quando a tradução falha (sem detalhes técnicos); null limpa. */
   onError?(message: string | null): void;
 };
@@ -26,6 +31,13 @@ const STABLE_SESSION_MS = 60_000;
 const AVISAR_APOS = 2;
 /** Blocos de áudio enviados ao tradutor: menores = menos atraso (a documentação recomenda 100 ms, 40 ms funciona bem). */
 const SEND_CHUNK_MS = 40;
+/** Depois que a voz traduzida acaba, o original continua abafado por este tempo (evita o original "vazar" entre frases). */
+const DUBLAGEM_FOLGA_MS = 900;
+
+/** SDK do Gemini carregado uma vez só. A tela da chamada chama preloadTranslation() ao abrir, antes de alguém falar. */
+let sdk: Promise<typeof import("@google/genai")> | null = null;
+const carregarSdk = () => (sdk ??= import("@google/genai").catch((e) => { sdk = null; throw e; }));
+export function preloadTranslation(): void { void carregarSdk().catch(() => {}); }
 
 /** Captura o áudio do interlocutor no AudioWorklet e entrega blocos de ~50 ms ao thread principal. */
 const CAPTURE_WORKLET = `
@@ -92,6 +104,9 @@ export async function openTranslationSession(opts: {
   let workletUrl: string | null = null;
   let sink: HTMLAudioElement | null = null;
   let playhead = 0;
+  let dublando = false;
+  let fimDublagem: ReturnType<typeof setTimeout> | undefined;
+  const dublagem = (ativa: boolean) => { if (dublando !== ativa) { dublando = ativa; opts.onDublagem?.(ativa); } };
   const playing = new Set<AudioBufferSourceNode>();
   const captions = new CaptionAccumulator();
   const resumeAudio = () => { void ctx?.resume().catch(() => {}); };
@@ -100,6 +115,7 @@ export async function openTranslationSession(opts: {
     playing.forEach((s) => { try { s.stop(); } catch { /* já parou */ } });
     playing.clear();
     playhead = 0;
+    clearTimeout(fimDublagem); dublagem(false);
   };
   const teardown = () => {
     closed = true; ready = false;
@@ -169,6 +185,12 @@ export async function openTranslationSession(opts: {
     const at = Math.max(ctx.currentTime + 0.02, playhead);
     src.start(at);
     playhead = at + buf.duration;
+    // O modelo manda pedaços de silêncio sem parar: só voz de verdade abafa o original.
+    if (temVoz(samples)) {
+      dublagem(true);
+      clearTimeout(fimDublagem);
+      fimDublagem = setTimeout(() => dublagem(false), (playhead - ctx.currentTime) * 1000 + DUBLAGEM_FOLGA_MS);
+    }
     playing.add(src);
     src.onended = () => playing.delete(src);
   };
@@ -224,6 +246,8 @@ export async function openTranslationSession(opts: {
       if (troca && session) return;
       scheduleRetry(reason, retryAfterSec);
     };
+    // Autorização e SDK ao mesmo tempo: cada um leva centenas de ms; em sequência, a tradução demorava mais para começar.
+    const sdkPronto = carregarSdk().catch(() => null);
     let grant: SessionGrant;
     try { grant = await requestGrant(opts.callId, opts.targetLanguage); }
     catch (e) {
@@ -237,7 +261,9 @@ export async function openTranslationSession(opts: {
     let lastClose = { code: 1006, reason: "" };
     try {
       // SDK oficial carregado só quando a tradução é necessária (fora do bundle inicial da página).
-      const { GoogleGenAI } = await import("@google/genai");
+      const mod = await sdkPronto;
+      if (!mod) throw new Error("sdk");
+      const { GoogleGenAI } = mod;
       const ai = new GoogleGenAI({ apiKey: grant.secret, httpOptions: { apiVersion: grant.api_version } });
       opened = await ai.live.connect({
         model: grant.model,

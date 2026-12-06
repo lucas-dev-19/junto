@@ -40,7 +40,7 @@ export function SeusDados() {
   }
 
   return (
-    <section className="space-y-4 rounded-3xl bg-cartao p-5 ring-1 ring-marinho/10">
+    <section className="space-y-4 rounded-3xl bg-cartao p-5 ring-1 ring-marca/10">
       <div>
         <h2 className="font-extrabold">Seus dados</h2>
         <p className="mt-2 text-sm text-tinta-suave">As traduções passam pelo Google Gemini: no plano gratuito, o Google pode usar o conteúdo para melhorar os produtos dele. O Junto não grava as chamadas. Os dados ficam nos Estados Unidos. As mensagens não têm criptografia de ponta a ponta. <Link href="/privacidade" className="font-semibold text-realce underline">Política de Privacidade</Link></p>
@@ -52,17 +52,17 @@ export function SeusDados() {
       {form.aberto && (
         <form onSubmit={enviarPedido} className="space-y-3">
           <label className="block text-sm font-semibold">Assunto
-            <select value={form.tipo} onChange={(e) => setForm({ ...form, tipo: e.target.value as TipoPedido })} className="mt-1 w-full rounded-2xl border border-marinho/20 bg-cartao px-4 py-3 font-normal">
+            <select value={form.tipo} onChange={(e) => setForm({ ...form, tipo: e.target.value as TipoPedido })} className="mt-1 w-full rounded-2xl border border-marca/20 bg-cartao px-4 py-3 font-normal">
               {TIPOS_PEDIDO.map((t) => <option key={t.valor} value={t.valor}>{t.nome}</option>)}
             </select></label>
           <label className="block text-sm font-semibold">Seu pedido
-            <textarea value={form.mensagem} maxLength={2000} rows={4} onChange={(e) => setForm({ ...form, mensagem: e.target.value })} className="mt-1 w-full rounded-2xl border border-marinho/20 bg-cartao px-4 py-3 font-normal outline-none focus:border-marinho" />
+            <textarea value={form.mensagem} maxLength={2000} rows={4} onChange={(e) => setForm({ ...form, mensagem: e.target.value })} className="mt-1 w-full rounded-2xl border border-marca/20 bg-cartao px-4 py-3 font-normal outline-none focus:border-marca" />
           </label>
           <Button type="submit" disabled={enviando}>{enviando ? "Enviando…" : "Enviar pedido"}</Button>
         </form>
       )}
-      {aviso && <p role="status" className={`rounded-2xl px-4 py-2 text-sm font-semibold ${aviso.erro ? "text-perigo" : "bg-salvia-clara"}`}>{aviso.texto}</p>}
-      <div className="border-t border-marinho/10 pt-4"><ExcluirConta /></div>
+      {aviso && <p role="status" className={`rounded-2xl px-4 py-2 text-sm font-semibold ${aviso.erro ? "text-perigo" : "bg-acento-claro"}`}>{aviso.texto}</p>}
+      <div className="border-t border-marca/10 pt-4"><ExcluirConta /></div>
     </section>
   );
 }
