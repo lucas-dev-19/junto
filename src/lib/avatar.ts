@@ -1,17 +1,19 @@
 /** Avatar: cores e foto de perfil. Funções puras, exceto prepararFoto (usa o navegador). Testadas em tests/lib.test.ts. */
 
-/** Cores que a pessoa pode escolher no perfil, da paleta sálvia e marinho. */
-export const CORES_AVATAR = ["#2B4A6F", "#3F6E9E", "#4E7454", "#6F9A75", "#5D6B80"];
+/** Cores que a pessoa pode escolher no perfil (anil, azul, verde-água, coral e ameixa). Todas aceitam texto branco. */
+export const CORES_AVATAR = ["#5B4FE0", "#3B82C4", "#2F9E8F", "#E0674A", "#8E4FB8"];
 
-/** Cor de avatar de quem ainda não escolheu uma: marinho. */
-export const COR_AVATAR_PADRAO = "#2B4A6F";
+/** Cor de avatar de quem ainda não escolheu uma: anil. */
+export const COR_AVATAR_PADRAO = "#5B4FE0";
 
 /** Cores de paletas antigas ainda gravadas no banco viram a cor equivalente da paleta atual. */
 const COR_ANTIGA: Record<string, string> = {
   // roxo, coral, amarelo, verde-água, azul (primeira versão)
-  "#8263DC": "#2B4A6F", "#FF866C": "#4E7454", "#F5BC64": "#5D6B80", "#4FB39A": "#6F9A75", "#4A90D9": "#3F6E9E",
+  "#8263DC": "#5B4FE0", "#FF866C": "#E0674A", "#F5BC64": "#8E4FB8", "#4FB39A": "#2F9E8F", "#4A90D9": "#3B82C4",
   // primeira versão sálvia e marinho
-  "#1F3A5F": "#2B4A6F", "#2F5D8A": "#3F6E9E", "#4A6B4F": "#4E7454", "#3D6B62": "#6F9A75", "#56677F": "#5D6B80",
+  "#1F3A5F": "#5B4FE0", "#2F5D8A": "#3B82C4", "#4A6B4F": "#2F9E8F", "#3D6B62": "#2F9E8F", "#56677F": "#8E4FB8",
+  // segunda versão sálvia e marinho (até 06/12/2026)
+  "#2B4A6F": "#5B4FE0", "#3F6E9E": "#3B82C4", "#4E7454": "#2F9E8F", "#6F9A75": "#E0674A", "#5D6B80": "#8E4FB8",
 };
 export function corDoAvatar(color: string | null | undefined): string {
   if (!color) return COR_AVATAR_PADRAO;

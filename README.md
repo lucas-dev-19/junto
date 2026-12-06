@@ -59,7 +59,8 @@ Para testar dois usuários, rode `npm run contas:teste` (aplique antes a migrati
 ## LGPD
 
 - **Política de Privacidade** em `/privacidade` (pública). A versão em vigor é `VERSAO_PRIVACIDADE` em `src/lib/privacidade.ts`. Mudou algo relevante? Atualize o texto e a data: todo mundo aceita de novo no próximo acesso.
-- **Consentimento:** no cadastro, duas caixas sem pré-marcação: política (com o aviso em destaque sobre o Gemini gratuito e os dados nos EUA) e maioridade (18+). O aceite (versão e data) fica em `profiles` e só o servidor grava (migration `0011`). Contas sem o aceite da versão atual caem em `/privacidade/aceitar` antes de abrir o app; ali também dá para sair ou apagar a conta sem aceitar.
+- **Consentimento:** no cadastro, duas caixas sem pré-marcação: política (com o aviso em destaque sobre o Gemini gratuito e os dados nos EUA) e maioridade (18+). O aceite (versão e data) fica em `profiles` e só o servidor grava (migration `0011`). Contas sem o aceite da versão atual caem em `/privacidade/aceitar` antes de abrir o app, com "Permitir" (aceite + microfone e câmera) ou "Não permitir" (sai da conta); ali também dá para apagar a conta sem aceitar.
+- **Permissões do aparelho:** na primeira entrada em cada aparelho, o app pede microfone e câmera ("Permitir" / "Não permitir"). Sem permitir, o Junto sai da conta e pergunta de novo na próxima entrada.
 - **Direitos do titular (Ajustes → Seus dados):** baixar os dados em JSON (`GET /api/conta/dados`), corrigir no Perfil, excluir a conta (`POST /api/conta/excluir`: apaga a foto do Storage e o usuário do Auth; o resto sai em cascata) e o canal **Falar sobre meus dados**, que grava em `privacidade_pedidos`. Os pedidos ficam no Supabase PRINCIPAL, tabela `privacidade_pedidos` (status `aberto`); a política promete resposta em até 15 dias.
 - **Onde ficam os dados:** Supabase PRINCIPAL em us-east-1 e Vercel em iad1 (EUA); Gemini e Cloudflare também recebem dados (ver a política).
 

@@ -2,53 +2,55 @@
 @import "@fontsource-variable/manrope";
 
 /*
- * Tema do Junto: verde-sálvia com azul-marinho, em tons quentes e suaves (fundo creme, marinho menos sério).
+ * Tema do Junto (06/12/2026): anil com coral, sobre fundo levemente lavanda. Contraste AA nos dois modos.
  * "perigo" é a única cor fora da dupla: só para erro e ação destrutiva.
  * Tokens com papel fixo:
+ *   marca   = cor principal (botões, item selecionado, balão das minhas mensagens), sempre com texto branco;
+ *   acento  = coral, para destaques (falando agora, contador de não lidas, foco em fundo escuro). Nunca texto sobre fundo claro;
  *   cartao  = superfície de cartões, painéis e campos (no lugar de bg-white);
- *   realce  = texto e links em marinho (fica claro no modo escuro, onde o marinho de fundo não teria contraste);
- *   noite   = sempre escuro, nos dois modos: fundo da chamada e texto sobre sálvia.
+ *   realce  = texto e links na cor da marca (fica claro no modo escuro, onde a marca de fundo não teria contraste);
+ *   noite   = sempre escuro, nos dois modos: fundo da chamada e texto sobre o coral.
  * O modo escuro troca os valores em :root[data-tema="escuro"] (o script de src/lib/tema.ts escolhe antes da página aparecer).
  */
 @theme {
-  --color-marinho: #2B4A6F;
-  --color-marinho-escuro: #213B5A;
-  --color-marinho-claro: #E5ECF4;
-  --color-salvia: #A8C3A0;
-  --color-salvia-escura: #4E7454;
-  --color-salvia-clara: #EBF2E6;
-  --color-fundo: #FAF7F1;
-  --color-cartao: #FFFDF9;
-  --color-tinta: #1F2D3D;
-  --color-tinta-suave: #5A6573;
-  --color-realce: #2B4A6F;
-  --color-noite: #18222E;
-  --color-perigo: #B6493F;
+  --color-marca: #5B4FE0;
+  --color-marca-escura: #4A3FC4;
+  --color-marca-clara: #ECEAFF;
+  --color-acento: #FF8A65;
+  --color-acento-escuro: #C4502E;
+  --color-acento-claro: #FFF1EB;
+  --color-fundo: #F6F5FB;
+  --color-cartao: #FFFFFF;
+  --color-tinta: #1D1B33;
+  --color-tinta-suave: #5F5C78;
+  --color-realce: #4F43D6;
+  --color-noite: #16142B;
+  --color-perigo: #D32F45;
   --font-sans: "Manrope Variable", ui-sans-serif, system-ui, sans-serif;
 }
 :root { color-scheme: light; }
 :root[data-tema="escuro"] {
   color-scheme: dark;
-  --color-marinho: #3F6694;
-  --color-marinho-escuro: #36598A;
-  --color-marinho-claro: #243349;
-  --color-salvia: #A8C3A0;
-  --color-salvia-escura: #5F8B66;
-  --color-salvia-clara: #233229;
-  --color-fundo: #121921;
-  --color-cartao: #1B2430;
-  --color-tinta: #E7ECF0;
-  --color-tinta-suave: #A4AFBB;
-  --color-realce: #A9C2E0;
-  --color-noite: #0F161F;
-  --color-perigo: #C95A50;
+  --color-marca: #6C61EE;
+  --color-marca-escura: #5B50DC;
+  --color-marca-clara: #29264F;
+  --color-acento: #FF9A7A;
+  --color-acento-escuro: #E0714F;
+  --color-acento-claro: #3A2621;
+  --color-fundo: #100F1D;
+  --color-cartao: #1B1930;
+  --color-tinta: #EEEDF7;
+  --color-tinta-suave: #A9A6C4;
+  --color-realce: #B7B0FF;
+  --color-noite: #0C0B17;
+  --color-perigo: #E2525F;
 }
 html, body { height: 100%; }
 body { background: var(--color-fundo); color: var(--color-tinta); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
 ::placeholder { color: var(--color-tinta-suave); opacity: .8; }
 :focus-visible { outline: 3px solid var(--color-realce); outline-offset: 2px; border-radius: 8px; }
-/* Em fundo escuro (chamada, chamada recebida, painel do login), o foco em marinho sumiria. */
-.escuro :focus-visible { outline-color: var(--color-salvia); }
+/* Em fundo escuro (chamada, chamada recebida, painel do login), o foco na cor da marca sumiria. */
+.escuro :focus-visible { outline-color: var(--color-acento); }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 @keyframes pulso { 0%,100% { transform: scale(1); opacity: 1 } 50% { transform: scale(1.35); opacity: .55 } }
 .pulso { animation: pulso 1.4s ease-in-out infinite; }

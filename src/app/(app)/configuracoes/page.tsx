@@ -25,12 +25,12 @@ export default function SettingsPage() {
   return (
     <div className="flex-1 overflow-y-auto p-5"><div className="mx-auto max-w-md space-y-8">
       <h1 className="text-2xl font-extrabold">Ajustes</h1>
-      <section className="rounded-3xl bg-cartao p-5 ring-1 ring-marinho/10"><h2 className="font-extrabold">Aparência</h2>
+      <section className="rounded-3xl bg-cartao p-5 ring-1 ring-marca/10"><h2 className="font-extrabold">Aparência</h2>
         <p className="mt-1 text-sm text-tinta-suave">No automático, o Junto acompanha o modo claro ou escuro do seu aparelho.</p>
         <div role="radiogroup" aria-label="Aparência" className="mt-3 grid grid-cols-3 gap-2">
           {OPCOES_TEMA.map((o) => (
             <button key={o.valor} type="button" role="radio" aria-checked={tema === o.valor} onClick={() => escolherTema(o.valor)}
-              className={`rounded-2xl px-3 py-2.5 text-sm font-bold transition ${tema === o.valor ? "bg-marinho text-white shadow-sm" : "bg-fundo hover:bg-salvia-clara"}`}>{o.nome}</button>
+              className={`rounded-2xl px-3 py-2.5 text-sm font-bold transition ${tema === o.valor ? "bg-marca text-white shadow-sm" : "bg-fundo hover:bg-acento-claro"}`}>{o.nome}</button>
           ))}
         </div></section>
       <section><h2 className="mb-2 font-extrabold">Bloqueados</h2>

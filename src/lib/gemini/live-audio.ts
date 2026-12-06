@@ -89,6 +89,12 @@ export function parsePcmRate(mimeType: string | undefined, fallback = LIVE_OUTPU
  * O modelo às vezes entrega o áudio em rajadas. Para o atraso não crescer, cortamos pausas, nunca aceleramos:
  * acelerar um AudioBufferSourceNode deixa a voz aguda e estraga o timbre parecido com o de quem falou.
  */
+/** Há voz neste pedaço? (pico acima do ruído; o modelo envia silêncio contínuo entre as falas) */
+export function temVoz(samples: Float32Array, limiar = 0.02): boolean {
+  for (let i = 0; i < samples.length; i++) if (Math.abs(samples[i]) > limiar) return true;
+  return false;
+}
+
 export function silenceTrimFor(backlogSeconds: number): { minSilenceMs: number; keepMs: number } | null {
   if (backlogSeconds > 1.5) return { minSilenceMs: 60, keepMs: 20 };
   if (backlogSeconds > 0.4) return { minSilenceMs: 120, keepMs: 60 };

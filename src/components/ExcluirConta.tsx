@@ -24,7 +24,7 @@ export function ExcluirConta() {
     <div className="space-y-3 rounded-2xl p-4 ring-2 ring-perigo/60">
       <p className="text-sm font-semibold">Isso apaga para sempre seu perfil, sua foto, as mensagens que você enviou, amizades e o histórico de chamadas. Não dá para desfazer.</p>
       <label className="block text-sm font-semibold">Digite {CONFIRMACAO_EXCLUSAO} para confirmar
-        <input value={texto} onChange={(e) => setTexto(e.target.value)} autoComplete="off" className="mt-1 w-full rounded-2xl border border-marinho/20 bg-cartao px-4 py-3 font-normal outline-none focus:border-perigo" />
+        <input value={texto} onChange={(e) => setTexto(e.target.value)} autoComplete="off" className="mt-1 w-full rounded-2xl border border-marca/20 bg-cartao px-4 py-3 font-normal outline-none focus:border-perigo" />
       </label>
       {erro && <p role="alert" className="text-sm font-semibold text-perigo">{erro}</p>}
       <div className="flex flex-wrap gap-2">
