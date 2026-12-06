@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import type { Profile } from "@/lib/types";
 import { Avatar, Button } from "@/components/ui";
+import { Icone } from "@/components/Icone";
 import { languageName } from "@/lib/languages";
 
 type Friendship = { id: string; requester_id: string; addressee_id: string; status: "pending" | "accepted" | "declined" };
@@ -16,6 +17,9 @@ export default function ContactsPage() {
   const [people, setPeople] = useState<Record<string, Profile>>({});
   const [q, setQ] = useState(""); const [results, setResults] = useState<Profile[]>([]);
   const [invite, setInvite] = useState<string | null>(null); const [msg, setMsg] = useState<string | null>(null);
+  // Compartilhar do sistema (celular): só existe em alguns navegadores; conferido depois de abrir (evita diferença com o servidor).
+  const [podeCompartilhar, setPodeCompartilhar] = useState(false);
+  useEffect(() => { setPodeCompartilhar(typeof navigator.share === "function"); }, []);
 
   const load = useCallback(async () => {
     // Sessão local: o middleware já validou o login; evita outra ida ao Supabase ao abrir a aba.
@@ -69,37 +73,47 @@ export default function ContactsPage() {
     <div className="flex-1 overflow-y-auto p-5">
       <div className="mx-auto max-w-xl space-y-8">
         <h1 className="text-2xl font-extrabold">Contatos</h1>
-        {msg && <p role="status" className="rounded-2xl bg-salvia-clara px-4 py-2 text-sm font-semibold">{msg}</p>}
+        {msg && <p role="status" className="rounded-2xl bg-acento-claro px-4 py-2 text-sm font-semibold">{msg}</p>}
+
+        <section className="rounded-3xl bg-marca p-5 text-white shadow-sm">
+          <h2 className="flex items-center gap-2 text-lg font-extrabold"><Icone nome="link" />Convidar um amigo</h2>
+          <p className="mt-1 text-sm text-white/85">Crie um link e mande para a pessoa (WhatsApp, e-mail…). Quando ela abrir, vocês viram amigos no Junto. O link vale 7 dias.</p>
+          {invite ? (
+            <div className="mt-3 space-y-2">
+              <input readOnly value={invite} aria-label="Link de convite" className="w-full rounded-full bg-white/15 px-4 py-2 text-sm text-white outline-none" onFocus={(e) => e.currentTarget.select()} />
+              <div className="flex gap-2">
+                <Button variant="claro" className="flex-1" onClick={() => navigator.clipboard.writeText(invite).then(() => setMsg("Link copiado. Agora é só colar e mandar."))}>Copiar link</Button>
+                {podeCompartilhar && <Button variant="claro" className="flex-1" onClick={() => navigator.share({ title: "Junto", text: "Vamos conversar no Junto, cada um no seu idioma:", url: invite }).catch(() => {})}>Compartilhar</Button>}
+              </div>
+            </div>
+          ) : <Button variant="claro" className="mt-3" onClick={makeInvite}>Criar link de convite</Button>}
+        </section>
 
         <section>
-          <input aria-label="Buscar pessoas" placeholder="Buscar por nome ou usuário" value={q} onChange={(e) => setQ(e.target.value)} className="w-full rounded-full bg-cartao px-5 py-3 ring-1 ring-marinho/15 outline-none focus:ring-2 focus:ring-marinho" />
+          <h2 className="mb-2 font-extrabold">Encontrar quem já usa o Junto</h2>
+          <input aria-label="Buscar pessoas" placeholder="Digite o nome ou @usuário" value={q} onChange={(e) => setQ(e.target.value)} className="w-full rounded-full bg-cartao px-5 py-3 ring-1 ring-marca/15 outline-none focus:ring-2 focus:ring-marca" />
           <ul className="mt-2 space-y-1">
             {results.map((p) => { const s = stateWith(p.id); return (
               <li key={p.id} className="flex items-center gap-3 rounded-2xl bg-cartao p-3">
                 <Avatar name={p.display_name} color={p.avatar_color} photo={p.avatar_path} /><span className="flex-1"><b>{p.display_name}</b><span className="block text-sm text-tinta-suave">@{p.username} · {languageName(p.primary_language)}</span></span>
-                {!s ? <Button variant="soft" onClick={() => add(p.id)}>Adicionar</Button> : <span className="text-sm text-tinta-suave">{s.status === "accepted" ? "Amigo" : "Pendente"}</span>}
+                {!s ? <Button variant="soft" onClick={() => add(p.id)}>Adicionar amigo</Button> : <span className="text-sm text-tinta-suave">{s.status === "accepted" ? "Já é amigo" : "Pedido enviado"}</span>}
               </li>); })}
           </ul>
         </section>
 
-        {incoming.length > 0 && <section><h2 className="mb-2 font-extrabold">Pedidos recebidos</h2><ul className="space-y-1">
+        {incoming.length > 0 && <section><h2 className="mb-2 font-extrabold">Querem ser seus amigos</h2><ul className="space-y-1">
           {incoming.map((f) => { const p = otherOf(f); return (
             <li key={f.id} className="flex items-center gap-3 rounded-2xl bg-cartao p-3"><Avatar name={p?.display_name ?? "?"} color={p?.avatar_color} photo={p?.avatar_path} /><span className="flex-1 font-bold">{p?.display_name ?? "Alguém"}</span>
               <Button onClick={() => respond(f.id, "accepted")}>Aceitar</Button><Button variant="soft" onClick={() => respond(f.id, "declined")}>Recusar</Button></li>); })}</ul></section>}
 
-        <section><h2 className="mb-2 font-extrabold">Amigos</h2>
-          {friends.length === 0 ? <p className="text-tinta-suave">Você ainda não tem amigos aqui. Busque alguém ou envie um convite.</p> : <ul className="space-y-1">
+        <section><h2 className="mb-2 font-extrabold">Seus amigos</h2>
+          {friends.length === 0 ? <p className="text-tinta-suave">Você ainda não tem amigos aqui. Crie um link de convite acima e mande para alguém.</p> : <ul className="space-y-1">
             {friends.map((f) => { const p = otherOf(f); return (
               <li key={f.id} className="flex items-center gap-3 rounded-2xl bg-cartao p-3"><Avatar name={p?.display_name ?? "?"} color={p?.avatar_color} photo={p?.avatar_path} /><span className="flex-1"><b>{p?.display_name}</b><span className="block text-sm text-tinta-suave">{p ? languageName(p.primary_language) : ""}</span></span>
                 {p && <Button variant="soft" onClick={() => chat(p.id)}>Conversar</Button>}</li>); })}</ul>}
-          {outgoing.length > 0 && <p className="mt-2 text-sm text-tinta-suave">{outgoing.length} pedido(s) aguardando resposta.</p>}
+          {outgoing.length > 0 && <p className="mt-2 text-sm text-tinta-suave">{outgoing.length === 1 ? "1 pedido de amizade esperando resposta." : `${outgoing.length} pedidos de amizade esperando resposta.`}</p>}
         </section>
 
-        <section><h2 className="mb-2 font-extrabold">Convidar por link</h2>
-          {invite ? <div className="flex gap-2"><input readOnly value={invite} className="min-w-0 flex-1 rounded-full bg-cartao px-4 py-2 text-sm ring-1 ring-marinho/15" onFocus={(e) => e.currentTarget.select()} />
-            <Button variant="soft" onClick={() => navigator.clipboard.writeText(invite).then(() => setMsg("Link copiado."))}>Copiar</Button></div>
-            : <Button variant="soft" onClick={makeInvite}>Criar link (vale 7 dias)</Button>}
-        </section>
       </div>
     </div>
   );

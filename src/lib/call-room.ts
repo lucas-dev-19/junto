@@ -47,7 +47,8 @@ export function languageLine(opts: { self: boolean; language: string; myLanguage
   const lang = languageName(opts.language);
   if (opts.self) return `Você fala ${languageName(opts.myLanguage)}`;
   // A tradução fica sempre ligada: o idioma do perfil pode estar errado (o cadastro vem com Português marcado).
-  if (opts.translation === "translating") return `${opts.language === opts.myLanguage ? "Tradução ativa" : `Fala ${lang}`} · você ouve em ${languageName(opts.myLanguage)}`;
+  // Mesmo idioma: você ouve a voz original; se a pessoa falar outra língua, a tradução entra sozinha.
+  if (opts.translation === "translating") return opts.language === opts.myLanguage ? `Fala ${lang} · tradução ligada` : `Fala ${lang} · você ouve em ${languageName(opts.myLanguage)}`;
   if (opts.translation === "connecting") return `Fala ${lang} · preparando tradução…`;
   if (opts.translation === "unavailable") return `Fala ${lang} · tradução indisponível`;
   return `Fala ${lang}`;

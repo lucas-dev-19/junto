@@ -22,12 +22,12 @@ const env = existsSync(".env.local")
 const token = process.env.SUPABASE_ACCESS_TOKEN || env.SUPABASE_ACCESS_TOKEN;
 if (!token) { console.error("Falta SUPABASE_ACCESS_TOKEN no .env.local."); process.exit(1); }
 
-const botao = (href, texto) => `<p style="margin:24px 0"><a href="${href}" style="background:#2B4A6F;color:#ffffff;padding:12px 22px;border-radius:999px;text-decoration:none;font-weight:700;display:inline-block">${texto}</a></p>`;
-const corpo = (titulo, miolo) => `<div style="font-family:Arial,Helvetica,sans-serif;max-width:480px;margin:0 auto;padding:24px;color:#1F2D3D;background:#FAF7F1;border-radius:16px">
-<p style="font-size:22px;font-weight:800;color:#2B4A6F;margin:0 0 16px">junto</p>
+const botao = (href, texto) => `<p style="margin:24px 0"><a href="${href}" style="background:#5B4FE0;color:#ffffff;padding:12px 22px;border-radius:999px;text-decoration:none;font-weight:700;display:inline-block">${texto}</a></p>`;
+const corpo = (titulo, miolo) => `<div style="font-family:Arial,Helvetica,sans-serif;max-width:480px;margin:0 auto;padding:24px;color:#1D1B33;background:#F6F5FB;border-radius:16px">
+<p style="font-size:22px;font-weight:800;color:#5B4FE0;margin:0 0 16px">junto</p>
 <h2 style="margin:0 0 12px;font-size:20px">${titulo}</h2>
 ${miolo}
-<p style="font-size:12px;color:#5A6573;margin-top:24px">Você recebeu este e-mail porque alguém usou este endereço no Junto (${SITE.replace("https://", "")}).</p>
+<p style="font-size:12px;color:#5F5C78;margin-top:24px">Você recebeu este e-mail porque alguém usou este endereço no Junto (${SITE.replace("https://", "")}).</p>
 </div>`;
 
 /** Textos em português. O e-mail de senha tem o assunto "Senha Junto", como o Lucas pediu em 03/12/2026. */

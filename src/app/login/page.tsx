@@ -25,7 +25,8 @@ function Form() {
   }
   return (
     <form onSubmit={submit} className="space-y-4">
-      {excluida && <p role="status" className="rounded-2xl bg-salvia-clara px-4 py-2 text-sm font-semibold">Sua conta e seus dados foram excluídos.</p>}
+      {excluida && <p role="status" className="rounded-2xl bg-acento-claro px-4 py-2 text-sm font-semibold">Sua conta e seus dados foram excluídos.</p>}
+      {params.get("fechado") === "1" && <p role="status" className="rounded-2xl bg-acento-claro px-4 py-2 text-sm font-semibold">O Junto foi fechado porque as permissões não foram dadas. Entre de novo quando quiser permitir.</p>}
       <Field label="E-mail" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
       <Field label="Senha" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
       {error && <p role="alert" className="text-sm font-semibold text-perigo">{error}</p>}

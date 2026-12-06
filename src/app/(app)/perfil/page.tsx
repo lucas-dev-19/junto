@@ -73,7 +73,7 @@ export default function ProfilePage() {
   return (
     <div className="flex-1 overflow-y-auto p-5"><form onSubmit={save} className="mx-auto max-w-md space-y-5">
       <h1 className="text-2xl font-extrabold">Seu perfil</h1>
-      <section className="flex items-center gap-4 rounded-3xl bg-cartao p-4 ring-1 ring-marinho/10">
+      <section className="flex items-center gap-4 rounded-3xl bg-cartao p-4 ring-1 ring-marca/10">
         <button type="button" onClick={() => arquivo.current?.click()} disabled={enviando} aria-label="Escolher foto de perfil"
           className={`relative shrink-0 rounded-full ${enviando ? "pulso" : ""}`}>
           <Avatar name={p.display_name || "?"} color={p.avatar_color} photo={p.avatar_path} size={80} />
@@ -87,10 +87,10 @@ export default function ProfilePage() {
         </div>
         <input ref={arquivo} type="file" accept="image/*" className="hidden" onChange={escolherFoto} />
       </section>
-      {msg && <p role="status" className={`rounded-2xl px-4 py-2 text-sm font-semibold ${msg.erro ? "text-perigo" : "bg-salvia-clara"}`}>{msg.texto}</p>}
+      {msg && <p role="status" className={`rounded-2xl px-4 py-2 text-sm font-semibold ${msg.erro ? "text-perigo" : "bg-acento-claro"}`}>{msg.texto}</p>}
       <Field label="Nome" value={p.display_name} maxLength={60} onChange={(e) => setP({ ...p, display_name: e.target.value })} />
       <label className="block text-sm font-semibold">Idioma principal
-        <select className="mt-1 w-full rounded-2xl border border-marinho/20 bg-cartao px-4 py-3 font-normal" value={p.primary_language} onChange={(e) => setP({ ...p, primary_language: e.target.value })}>
+        <select className="mt-1 w-full rounded-2xl border border-marca/20 bg-cartao px-4 py-3 font-normal" value={p.primary_language} onChange={(e) => setP({ ...p, primary_language: e.target.value })}>
           {LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.native}</option>)}</select></label>
       <fieldset><legend className="text-sm font-semibold">Cor {p.avatar_path ? "(aparece quando a foto não carrega)" : "do avatar"}</legend><div className="mt-2 flex gap-2">
         {CORES_AVATAR.map((c) => <button type="button" key={c} aria-label={`Cor ${c}`} aria-pressed={cor === c} onClick={() => setP({ ...p, avatar_color: c })} className="h-9 w-9 rounded-full" style={{ background: c, outline: cor === c ? "3px solid var(--color-tinta)" : "none", outlineOffset: 2 }} />)}</div></fieldset>

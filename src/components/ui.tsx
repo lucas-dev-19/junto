@@ -6,7 +6,7 @@ export { COR_AVATAR_PADRAO, corDoAvatar } from "@/lib/avatar";
 
 export const Button = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "primary" | "soft" | "danger" | "claro" }>(
   function Button({ variant = "primary", className = "", ...p }, ref) {
-    const v = { primary: "bg-marinho text-white shadow-sm hover:bg-marinho-escuro", soft: "bg-marinho-claro text-realce hover:brightness-95", danger: "bg-perigo text-white hover:brightness-95", claro: "bg-salvia text-noite hover:brightness-95" }[variant];
+    const v = { primary: "bg-marca text-white shadow-sm hover:bg-marca-escura", soft: "bg-marca-clara text-realce hover:brightness-95", danger: "bg-perigo text-white hover:brightness-95", claro: "bg-acento text-noite hover:brightness-95" }[variant];
     return <button ref={ref} className={`rounded-full px-5 py-2.5 text-sm font-bold transition disabled:opacity-50 ${v} ${className}`} {...p} />;
   });
 
@@ -15,7 +15,7 @@ export const Field = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputE
     return (
       <label className="block text-sm font-semibold">
         {label}
-        <input ref={ref} className={`mt-1 w-full rounded-2xl border border-marinho/20 bg-cartao px-4 py-3 font-normal outline-none focus:border-marinho ${className}`} {...p} />
+        <input ref={ref} className={`mt-1 w-full rounded-2xl border border-marca/20 bg-cartao px-4 py-3 font-normal outline-none focus:border-marca ${className}`} {...p} />
       </label>
     );
   });

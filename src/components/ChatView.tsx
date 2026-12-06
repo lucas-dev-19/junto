@@ -8,6 +8,16 @@ import { languageName } from "@/lib/languages";
 import { translationErrorMessage } from "@/lib/translation/errors";
 import type { Message, Profile, Translation } from "@/lib/types";
 import { Avatar, Button } from "./ui";
+import { Icone } from "./Icone";
+
+/** Motivos de denúncia (os valores são os aceitos pelo banco). */
+const MOTIVOS = [
+  { valor: "spam", nome: "Spam ou propaganda" },
+  { valor: "harassment", nome: "Assédio ou ofensa" },
+  { valor: "inappropriate", nome: "Conteúdo impróprio" },
+  { valor: "impersonation", nome: "Fingindo ser outra pessoa" },
+  { valor: "other", nome: "Outro motivo" },
+] as const;
 
 type Local = Message & { _status?: "sending" | "failed" };
 
@@ -19,6 +29,7 @@ export function ChatView({ conversationId, meId, myLanguage, other }: { conversa
   const [showOrig, setShowOrig] = useState<Set<string>>(new Set());
   const [text, setText] = useState(""); const [err, setErr] = useState<string | null>(null);
   const [live, setLive] = useState(false);
+  const [denunciando, setDenunciando] = useState(false);
   const bottom = useRef<HTMLDivElement>(null);
   const trRef = useRef(tr); trRef.current = tr;
   const pulled = useRef(new Set<string>());
@@ -138,29 +149,28 @@ export function ChatView({ conversationId, meId, myLanguage, other }: { conversa
     const { error } = await supabase.from("blocks").insert({ blocker_id: meId, blocked_id: other.id });
     setErr(error ? "Não foi possível bloquear." : `${other.display_name} foi bloqueado.`);
   }
-  async function report() {
-    const reason = prompt("Motivo (spam, harassment, inappropriate, impersonation, other):", "other");
-    if (!reason) return;
-    const { error } = await supabase.from("reports").insert({ reporter_id: meId, reported_id: other.id, reason: reason.trim() });
-    setErr(error ? "Motivo inválido ou erro ao enviar a denúncia." : "Denúncia enviada. Obrigado.");
+  async function report(reason: string) {
+    setDenunciando(false);
+    const { error } = await supabase.from("reports").insert({ reporter_id: meId, reported_id: other.id, reason });
+    setErr(error ? "Não foi possível enviar a denúncia. Tente de novo." : "Denúncia enviada. Obrigado.");
   }
 
   return (
     <>
-      <header className="flex items-center gap-3 border-b border-marinho/10 bg-cartao p-3">
-        <Link href="/" className="rounded-full p-2 text-xl md:hidden" aria-label="Voltar">←</Link>
+      <header className="flex items-center gap-3 border-b border-marca/10 bg-cartao p-3">
+        <Link href="/" className="-ml-1 rounded-full p-2 md:hidden" aria-label="Voltar para as conversas"><Icone nome="back" className="h-6 w-6" /></Link>
         <Avatar name={other.display_name} color={other.avatar_color} photo={other.avatar_path} />
         <div className="min-w-0 flex-1">
           <p className="truncate font-extrabold">{other.display_name}</p>
-          <p className="text-xs text-tinta-suave">Fala {languageName(other.primary_language)} · {live ? "conectado" : "reconectando…"}</p>
+          <p className="truncate text-xs text-tinta-suave">Fala {languageName(other.primary_language)} · {live ? "conectado" : "reconectando…"}</p>
         </div>
-        <Button variant="soft" onClick={() => startCall(false)} aria-label="Ligar (voz)">Ligar</Button>
-        <Button variant="primary" onClick={() => startCall(true)} aria-label="Chamada de vídeo">Vídeo</Button>
+        <Button variant="soft" onClick={() => startCall(false)} aria-label="Ligar (voz)" title="Chamada de voz com tradução" className="flex items-center gap-1.5 px-3.5 sm:px-5"><Icone nome="phone" className="h-[18px] w-[18px]" /><span className="hidden sm:inline">Ligar</span></Button>
+        <Button variant="primary" onClick={() => startCall(true)} aria-label="Chamada de vídeo" title="Chamada de vídeo com tradução" className="flex items-center gap-1.5 px-3.5 sm:px-5"><Icone nome="cam" className="h-[18px] w-[18px]" /><span className="hidden sm:inline">Vídeo</span></Button>
         <details className="relative">
-          <summary className="cursor-pointer list-none rounded-full px-3 py-2 text-xl" aria-label="Mais opções">⋯</summary>
-          <div className="absolute right-0 z-10 mt-1 w-44 rounded-2xl bg-cartao p-1 text-sm font-semibold shadow-lg ring-1 ring-marinho/10">
-            <button onClick={report} className="block w-full rounded-xl px-3 py-2 text-left hover:bg-salvia-clara">Denunciar</button>
-            <button onClick={block} className="block w-full rounded-xl px-3 py-2 text-left text-perigo hover:bg-salvia-clara">Bloquear</button>
+          <summary className="flex cursor-pointer list-none items-center rounded-full p-2 text-tinta-suave hover:bg-fundo" aria-label="Mais opções" title="Mais opções"><Icone nome="more" className="h-6 w-6" /></summary>
+          <div className="absolute right-0 z-10 mt-1 w-48 rounded-2xl bg-cartao p-1 text-sm font-semibold shadow-lg ring-1 ring-marca/10">
+            <button onClick={() => setDenunciando(true)} className="block w-full rounded-xl px-3 py-2 text-left hover:bg-fundo">Denunciar</button>
+            <button onClick={block} className="block w-full rounded-xl px-3 py-2 text-left text-perigo hover:bg-fundo">Bloquear</button>
           </div>
         </details>
       </header>
@@ -175,7 +185,7 @@ export function ChatView({ conversationId, meId, myLanguage, other }: { conversa
           const body = !needs || orig ? m.original_text : t?.status === "ok" && t.translated_text ? t.translated_text : null;
           return (
             <div key={m.id} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
-              <div className={`max-w-[80%] rounded-3xl px-4 py-2.5 ${mine ? "rounded-br-md bg-marinho text-white" : "rounded-bl-md bg-salvia-clara ring-1 ring-salvia/30"}`}>
+              <div className={`max-w-[80%] rounded-3xl px-4 py-2.5 ${mine ? "rounded-br-md bg-marca text-white" : "rounded-bl-md bg-cartao shadow-sm ring-1 ring-marca/10"}`}>
                 {/* A mensagem nunca some: enquanto traduz (ou se a tradução falhar), o original aparece. */}
                 {body !== null ? <p className="whitespace-pre-wrap break-words">{body}</p>
                   : <p className="whitespace-pre-wrap break-words opacity-80">{m.original_text}</p>}
@@ -183,6 +193,7 @@ export function ChatView({ conversationId, meId, myLanguage, other }: { conversa
                 <p className={`mt-1 flex items-center gap-2 text-[11px] ${mine ? "text-white/75" : "text-tinta-suave"}`}>
                   {new Date(m.created_at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}
                   {mine && <span>{m._status === "sending" ? "Enviando…" : m._status === "failed" ? "Falhou" : "Enviado"}</span>}
+                  {needs && t?.status === "ok" && !orig && <span className="flex items-center gap-1"><Icone nome="globe" className="h-3 w-3" />Traduzido do {languageName(m.original_language)}</span>}
                   {needs && t?.status === "ok" && <button className="font-bold underline" onClick={() => setShowOrig((s) => { const n = new Set(s); n.has(m.id) ? n.delete(m.id) : n.add(m.id); return n; })}>{orig ? "Ver tradução" : "Ver original"}</button>}
                   {needs && t?.status === "failed" && <button className="font-bold underline" onClick={() => requestTranslation(m.id)}>Tentar de novo</button>}
                   {mine && m._status === "failed" && <button className="font-bold underline" onClick={(e) => send(e, m)}>Reenviar</button>}
@@ -195,10 +206,22 @@ export function ChatView({ conversationId, meId, myLanguage, other }: { conversa
       </div>
 
       {err && <p role="alert" className="px-4 pb-1 text-sm font-semibold text-perigo">{err}</p>}
-      <form onSubmit={(e) => send(e)} className="flex gap-2 border-t border-marinho/10 bg-cartao p-3">
-        <input aria-label="Mensagem" value={text} onChange={(e) => setText(e.target.value)} maxLength={4000} placeholder={`Escreva em ${languageName(myLanguage)}`} className="min-w-0 flex-1 rounded-full bg-fundo px-5 py-3 outline-none focus:ring-2 focus:ring-marinho/40" />
-        <Button type="submit" disabled={!text.trim()}>Enviar</Button>
+      <form onSubmit={(e) => send(e)} className="flex gap-2 border-t border-marca/10 bg-cartao p-3">
+        <input aria-label="Mensagem" value={text} onChange={(e) => setText(e.target.value)} maxLength={4000} placeholder={`Escreva em ${languageName(myLanguage)}`} className="min-w-0 flex-1 rounded-full bg-fundo px-5 py-3 outline-none focus:ring-2 focus:ring-marca/40" />
+        <Button type="submit" disabled={!text.trim()} aria-label="Enviar" className="flex items-center gap-1.5"><Icone nome="send" className="h-[18px] w-[18px]" /><span className="hidden sm:inline">Enviar</span></Button>
       </form>
+      {denunciando && (
+        <div role="dialog" aria-label="Denunciar" className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-4 sm:items-center" onClick={() => setDenunciando(false)}>
+          <div className="w-full max-w-sm rounded-3xl bg-cartao p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <h2 className="text-lg font-extrabold">Denunciar {other.display_name}</h2>
+            <p className="mb-3 text-sm text-tinta-suave">Qual é o problema? Escolha o motivo.</p>
+            <div className="grid gap-1.5">
+              {MOTIVOS.map((m) => <button key={m.valor} onClick={() => report(m.valor)} className="rounded-2xl bg-fundo px-4 py-3 text-left font-semibold hover:bg-marca-clara">{m.nome}</button>)}
+            </div>
+            <button onClick={() => setDenunciando(false)} className="mt-3 w-full rounded-full py-2 text-sm font-bold text-tinta-suave">Cancelar</button>
+          </div>
+        </div>
+      )}
     </>
   );
 }

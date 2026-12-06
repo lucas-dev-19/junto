@@ -15,7 +15,7 @@ function Secao({ titulo, children }: { titulo: string; children: React.ReactNode
 export default function PrivacidadePage() {
   return (
     <main className="min-h-screen px-5 py-8">
-      <article className="mx-auto max-w-2xl space-y-7 rounded-3xl bg-cartao p-6 leading-relaxed ring-1 ring-marinho/10 md:p-10 [&_li]:ml-5 [&_li]:list-disc [&_p]:text-tinta [&_ul]:space-y-1">
+      <article className="mx-auto max-w-2xl space-y-7 rounded-3xl bg-cartao p-6 leading-relaxed ring-1 ring-marca/10 md:p-10 [&_li]:ml-5 [&_li]:list-disc [&_p]:text-tinta [&_ul]:space-y-1">
         <header className="space-y-3">
           <Link href="/" aria-label="Início"><Logo /></Link>
           <h1 className="text-3xl font-extrabold">Política de Privacidade</h1>
@@ -101,7 +101,7 @@ export default function PrivacidadePage() {
           <p>Se algo importante mudar, a data da versão muda e pedimos o seu aceite de novo antes de você continuar usando o Junto.</p>
         </Secao>
 
-        <footer className="border-t border-marinho/10 pt-5 text-sm"><Link href="/" className="font-bold text-realce">← Voltar ao Junto</Link></footer>
+        <footer className="border-t border-marca/10 pt-5 text-sm"><Link href="/" className="font-bold text-realce">← Voltar ao Junto</Link></footer>
       </article>
     </main>
   );

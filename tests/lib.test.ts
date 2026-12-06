@@ -149,7 +149,7 @@ describe("configuração do Gemini no servidor", () => {
     expect(body.newSessionExpireTime).toBe("2026-11-08T12:01:00.000Z");
     expect(body.bidiGenerateContentSetup.model).toBe("models/gemini-3.5-live-translate-preview");
     expect(body.bidiGenerateContentSetup.generationConfig.responseModalities).toEqual(["AUDIO"]);
-    expect(body.bidiGenerateContentSetup.generationConfig.translationConfig).toEqual({ targetLanguageCode: "pt-BR", echoTargetLanguage: true });
+    expect(body.bidiGenerateContentSetup.generationConfig.translationConfig).toEqual({ targetLanguageCode: "pt-BR", echoTargetLanguage: false });
     expect(body.bidiGenerateContentSetup.outputAudioTranscription).toEqual({});
   });
   it("classifyGeminiError cobre erros genéricos", () => {
@@ -358,7 +358,7 @@ describe("sala de chamada (grupo)", () => {
     expect(languageLine({ ...base, translation: "unavailable" })).toMatch(/indisponível/);
     expect(languageLine({ ...base, language: "pt", translation: "off" })).toBe("Fala Português");
     // Mesmo idioma no perfil: a tradução continua ligada (o perfil pode estar errado).
-    expect(languageLine({ ...base, language: "pt", translation: "translating" })).toBe("Tradução ativa · você ouve em Português");
+    expect(languageLine({ ...base, language: "pt", translation: "translating" })).toBe("Fala Português · tradução ligada");
     expect(languageLine({ self: true, language: "pt", myLanguage: "pt", translation: "off" })).toBe("Você fala Português");
   });
   it("com atraso acumulado, corta pausas em vez de acelerar (a voz não fica aguda)", () => {
@@ -623,7 +623,7 @@ describe("celular e velocidade", () => {
     const shell = await ler("src/components/Shell.tsx");
     expect(shell).toContain('const naLista = pathname === "/";');
     expect(shell).toContain('${naLista ? "hidden md:flex" : "flex"} min-w-0 flex-1 flex-col');
-    expect(shell).toContain('{ href: "/", nome: "Conversas" }');
+    expect(shell).toContain('{ href: "/", nome: "Conversas", icone: "chat", soCelular: true }');
   });
   it("o middleware apaga o cabeçalho do usuário vindo de fora antes de pôr o verificado", async () => {
     const mw = await ler("src/middleware.ts");
@@ -660,5 +660,53 @@ describe("e-mail de senha", () => {
     const src = (await import("node:fs")).readFileSync(new URL("../scripts/configurar-email.mjs", import.meta.url), "utf8");
     expect(src).toContain('mailer_subjects_recovery: "Senha Junto"');
     expect(src).toContain("{{ .ConfirmationURL }}");
+  });
+});
+
+describe("atraso da tradução de voz", () => {
+  it("silêncio do modelo não abafa a voz original; voz traduzida abafa", async () => {
+    const { temVoz } = await import("../src/lib/gemini/live-audio");
+    expect(temVoz(new Float32Array(2400))).toBe(false);
+    expect(temVoz(Float32Array.from({ length: 2400 }, () => 0.005))).toBe(false);
+    expect(temVoz(Float32Array.from({ length: 2400 }, (_, i) => 0.3 * Math.sin(i / 3)))).toBe(true);
+  });
+  it("mesmo idioma: o modelo não repete a fala (a voz original toca sem atraso)", async () => {
+    const { buildLiveTranslationConfig } = await import("../src/lib/gemini/server");
+    expect(buildLiveTranslationConfig("pt").translationConfig).toEqual({ targetLanguageCode: "pt-BR", echoTargetLanguage: false });
+  });
+});
+
+describe("permissões na primeira entrada", () => {
+  const ler = async (p: string) => (await import("node:fs")).readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
+  it("recusa do navegador é diferente de aparelho sem câmera", async () => {
+    const { foiRecusa } = await import("../src/lib/permissoes");
+    expect(foiRecusa({ name: "NotAllowedError" })).toBe(true);
+    expect(foiRecusa({ name: "SecurityError" })).toBe(true);
+    expect(foiRecusa({ name: "NotFoundError" })).toBe(false);
+    expect(foiRecusa(null)).toBe(false);
+  });
+  it("Permitir registra o aceite e pede microfone e câmera; Não permitir fecha o Junto (sai da conta)", async () => {
+    const p = await ler("src/components/PedidoDePermissoes.tsx");
+    expect(p).toContain('supabase.rpc("aceitar_privacidade", { p_versao: VERSAO_PRIVACIDADE })');
+    expect(p).toContain("await pedirMicrofoneECamera()");
+    expect(p).toContain("await supabase.auth.signOut();");
+    expect(p).toContain('router.replace("/login?fechado=1")');
+    expect(await ler("src/app/login/page.tsx")).toContain('params.get("fechado") === "1"');
+    // O app inteiro passa pelo portão (cada aparelho pergunta na primeira entrada).
+    expect(await ler("src/components/Shell.tsx")).toContain("<PortaoDePermissoes />");
+  });
+});
+
+describe("visual", () => {
+  it("o tema usa só os tokens novos (marca e acento), sem sálvia nem marinho", async () => {
+    const { readFileSync, readdirSync, statSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const { fileURLToPath } = await import("node:url");
+    const raiz = fileURLToPath(new URL("../src", import.meta.url));
+    const arquivos: string[] = [];
+    const andar = (d: string) => { for (const n of readdirSync(d)) { const p = join(d, n); if (statSync(p).isDirectory()) andar(p); else if (/[.](tsx?|css)$/.test(n)) arquivos.push(p); } };
+    andar(raiz);
+    const velhos = arquivos.filter((a) => /(bg|text|ring|border|from|to|accent)-(marinho|salvia)|--color-(marinho|salvia)/.test(readFileSync(a, "utf8")));
+    expect(velhos).toEqual([]);
   });
 });
