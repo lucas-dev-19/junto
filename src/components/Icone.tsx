@@ -22,6 +22,11 @@ const ICONES = {
   search: <><circle cx="11" cy="11" r="6.5" /><path d="M16 16l5 5" /></>,
   check: <path d="M4 12.5l5 5L20 6.5" />,
   shield: <path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z" />,
+  smile: <><circle cx="12" cy="12" r="9" /><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0" /><path d="M9 9.5h.01M15 9.5h.01" strokeWidth="3" /></>,
+  image: <><rect x="3" y="4" width="18" height="16" rx="3" /><circle cx="9" cy="10" r="2" /><path d="M21 16l-5-5-9 9" /></>,
+  edit: <><path d="M4 20h4L19 9l-4-4L4 16z" /><path d="M13.5 6.5l4 4" /></>,
+  trash: <><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></>,
+  close: <path d="M6 6l12 12M18 6L6 18" />,
 } as const;
 export type NomeIcone = keyof typeof ICONES;
 

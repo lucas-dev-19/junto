@@ -148,6 +148,7 @@ Na dúvida se algo custa, pergunte antes de fazer.
 - Páginas e layouts do app pegam o usuário com `idDoUsuario()` (`src/lib/supabase/usuario.ts`), que lê o id já verificado pelo middleware. Não chame `auth.getUser()` neles: cada chamada é uma ida a mais ao Supabase e deixa a navegação lenta. Rotas de API continuam com `auth.getUser()`.
 - Celular: uma coluna só. A lista de conversas aparece só em `/`; as outras telas ocupam a tela toda, e as abas ficam embaixo.
 - Foto de perfil: o banco guarda só o caminho (`<id>/<nome>.jpg`) no bucket `avatars`, nunca uma URL livre.
+- Mensagens (0012): só quem enviou edita ou apaga. Apagar é para todos e limpa texto e foto (fica "Mensagem apagada"); editar marca `edited_at` e apaga as traduções antigas. Fotos do chat ficam no bucket **privado** `fotos-chat`, na pasta de quem enviou (`<id>/<nome>.jpg`), reduzidas no navegador para no máximo 1600 px; a tela abre por link temporário (`createSignedUrls`). Mensagem apagada ou só com foto não vai para o tradutor.
 - Não instale dependência sem necessidade.
 - Atualize a documentação quando mudar o comportamento:
   - `README.md` para visão geral e como rodar;

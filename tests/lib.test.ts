@@ -710,3 +710,30 @@ describe("visual", () => {
     expect(velhos).toEqual([]);
   });
 });
+
+describe("mensagens: apagar, editar, fotos e emojis", () => {
+  const ler = async (p: string) => (await import("node:fs")).readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
+  it("foto do chat: caminho na pasta de quem envia e tamanho reduzido sem aumentar", async () => {
+    const { novoCaminhoFotoChat, tamanhoReduzido } = await import("../src/lib/fotos-chat");
+    const id = "0f8fad5b-d9cb-469f-a165-70867728950e";
+    expect(novoCaminhoFotoChat(id, "11111111-2222-3333-4444-555555555555")).toMatch(new RegExp(`^${id}/[a-z0-9]{1,40}\.jpg$`));
+    expect(tamanhoReduzido(4000, 3000)).toEqual({ w: 1600, h: 1200 });
+    expect(tamanhoReduzido(800, 600)).toEqual({ w: 800, h: 600 });
+    expect(tamanhoReduzido(1000, 5000)).toEqual({ w: 320, h: 1600 });
+  });
+  it("emoji entra onde está o cursor", async () => {
+    const { inserirNoCursor, EMOJIS } = await import("../src/lib/fotos-chat");
+    expect(inserirNoCursor("oi tudo", "😊", 2, 2)).toEqual({ texto: "oi😊 tudo", cursor: 4 });
+    expect(inserirNoCursor("oi", "👍")).toEqual({ texto: "oi👍", cursor: 4 });
+    expect(inserirNoCursor("troca isso", "❤️", 6, 10)).toEqual({ texto: "troca ❤️", cursor: 8 });
+    expect(EMOJIS.flatMap((g) => g.lista).length).toBeGreaterThan(40);
+  });
+  it("LGPD: fotos do chat entram na política, na exportação e na exclusão da conta", async () => {
+    expect(await ler("src/app/privacidade/page.tsx")).toContain("fotos que você manda no chat");
+    expect(await ler("src/app/api/conta/dados/route.ts")).toContain("fotos_do_chat");
+    expect(await ler("src/app/api/conta/excluir/route.ts")).toContain("admin.storage.from(BUCKET_FOTOS_CHAT).list(user.id");
+  });
+  it("mensagem apagada ou só com foto não vai para o tradutor", async () => {
+    expect(await ler("src/app/api/translate/route.ts")).toContain("if (msg.deleted_at || !msg.original_text.trim()) return NextResponse.json({ results: [] });");
+  });
+});

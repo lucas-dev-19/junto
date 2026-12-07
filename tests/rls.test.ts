@@ -472,3 +472,73 @@ describe("LGPD (0011)", () => {
     await db.exec(readFileSync(join(__dirname, "../supabase/migrations/0011.sql"), "utf8")); // idempotente
   });
 });
+
+describe("apagar, editar e fotos nas mensagens (0012)", () => {
+  const ANA = "00000000-0000-0000-0000-000000001201";
+  const BIA = "00000000-0000-0000-0000-000000001202";
+  const ZE = "00000000-0000-0000-0000-000000001203";
+  let conv = "", msg = "";
+  type Linhas<T> = { rows: T[] };
+  it("prepara duas amigas com conversa e um estranho", async () => {
+    // Testes anteriores reaplicam a 0005, que recria a trava de colunas; no banco real a ordem é sempre crescente.
+    await db.exec(readFileSync(join(__dirname, "../supabase/migrations/0012.sql"), "utf8"));
+    await db.exec(`insert into auth.users (id, email, raw_user_meta_data) values
+      ('${ANA}', 'ana@x.com', '{"username":"ana","display_name":"Ana","primary_language":"pt"}'),
+      ('${BIA}', 'bia@x.com', '{"username":"bia","display_name":"Bia","primary_language":"es"}'),
+      ('${ZE}', 'ze@x.com', '{"username":"ze","display_name":"Zé","primary_language":"pt"}');
+      insert into friendships (requester_id, addressee_id, status) values ('${ANA}', '${BIA}', 'accepted');`);
+    conv = ((await as(ANA, () => db.query<{ start_conversation: string }>(`select start_conversation('${BIA}')`))) as Linhas<{ start_conversation: string }>).rows[0].start_conversation;
+    msg = ((await as(ANA, () => db.query<{ id: string }>(`insert into messages (conversation_id, sender_id, original_text, original_language) values ('${conv}','${ANA}','Oi Bia','pt') returning id`))) as Linhas<{ id: string }>).rows[0].id;
+    await db.exec(`insert into message_translations (message_id, target_language, translated_text, provider) values ('${msg}', 'es', 'Hola Bia', 'teste')`);
+    expect(conv).toBeTruthy();
+  });
+
+  it("só quem enviou edita; editar marca edited_at e apaga a tradução antiga", async () => {
+    const bia = (await as(BIA, () => db.query(`update messages set original_text = 'hackeado' where id = '${msg}' returning id`))) as Linhas<unknown>;
+    expect(bia.rows).toHaveLength(0);
+    await as(ANA, () => db.query(`update messages set original_text = 'Oi Bia, tudo bem?' where id = '${msg}'`));
+    const r = (await db.query<{ original_text: string; edited_at: string | null }>(`select original_text, edited_at from messages where id = '${msg}'`)).rows[0];
+    expect(r.original_text).toBe("Oi Bia, tudo bem?");
+    expect(r.edited_at).not.toBeNull();
+    expect((await db.query(`select 1 from message_translations where message_id = '${msg}'`)).rows).toHaveLength(0);
+    // Não dá para trocar a conversa nem o remetente pela edição.
+    await expect(as(ANA, () => db.query(`update messages set original_language = 'es' where id = '${msg}'`))).rejects.toThrow(/coluna_bloqueada/);
+  });
+
+  it("foto: cada um envia na própria pasta; só quem está na conversa vê", async () => {
+    const foto = `${ANA}/abc123.jpg`;
+    await as(ANA, () => db.query(`insert into storage.objects (bucket_id, name) values ('fotos-chat', '${foto}')`));
+    await expect(as(ANA, () => db.query(`insert into storage.objects (bucket_id, name) values ('fotos-chat', '${BIA}/x1.jpg')`))).rejects.toThrow();
+    await expect(as(ANA, () => db.query(`insert into storage.objects (bucket_id, name) values ('fotos-chat', '${ANA}/x.php')`))).rejects.toThrow();
+    // Antes da mensagem, só a dona vê.
+    const ver = async (u: string) => ((await as(u, () => db.query(`select 1 from storage.objects where bucket_id = 'fotos-chat' and name = '${foto}'`))) as Linhas<unknown>).rows.length;
+    expect(await ver(ANA)).toBe(1);
+    expect(await ver(BIA)).toBe(0);
+    await as(ANA, () => db.query(`insert into messages (conversation_id, sender_id, original_text, original_language, image_path) values ('${conv}','${ANA}','','pt','${foto}')`));
+    expect(await ver(BIA)).toBe(1);
+    expect(await ver(ZE)).toBe(0);
+    // Não aponta para a foto de outra pessoa nem manda mensagem vazia sem foto.
+    await expect(as(ANA, () => db.query(`insert into messages (conversation_id, sender_id, original_text, original_language, image_path) values ('${conv}','${ANA}','','pt','${BIA}/abc123.jpg')`))).rejects.toThrow();
+    await expect(as(ANA, () => db.query(`insert into messages (conversation_id, sender_id, original_text, original_language) values ('${conv}','${ANA}','','pt')`))).rejects.toThrow();
+    const lista = (await as(BIA, () => db.query<{ last_text: string }>(`select last_text from conversation_overview() where other_id = '${ANA}'`))) as Linhas<{ last_text: string }>;
+    expect(lista.rows[0].last_text).toBe("📷 Foto");
+    expect((await db.query<{ public: boolean }>("select public from storage.buckets where id = 'fotos-chat'")).rows[0].public).toBe(false);
+  });
+
+  it("apagar limpa texto e foto para os dois, e a mensagem apagada não volta", async () => {
+    await as(ANA, () => db.query(`update messages set deleted_at = now() where id = '${msg}'`));
+    const r = (await db.query<{ original_text: string; deleted_at: string | null }>(`select original_text, deleted_at from messages where id = '${msg}'`)).rows[0];
+    expect(r.original_text).toBe("");
+    expect(r.deleted_at).not.toBeNull();
+    await expect(as(ANA, () => db.query(`update messages set original_text = 'voltei' where id = '${msg}'`))).rejects.toThrow(/mensagem_apagada/);
+    await expect(as(ANA, () => db.query(`update messages set deleted_at = null where id = '${msg}'`))).rejects.toThrow(/mensagem_apagada/);
+    const apagouFoto = (await as(ANA, () => db.query(`update messages set deleted_at = now() where image_path is not null and sender_id = '${ANA}' returning image_path`))) as Linhas<{ image_path: string | null }>;
+    expect(apagouFoto.rows[0].image_path).toBeNull();
+    const lista = (await as(BIA, () => db.query<{ last_text: string }>(`select last_text from conversation_overview() where other_id = '${ANA}'`))) as Linhas<{ last_text: string }>;
+    expect(lista.rows[0].last_text).toBe("Mensagem apagada");
+  });
+
+  it("a migration 0012 pode ser aplicada de novo sem erro", async () => {
+    await db.exec(readFileSync(join(__dirname, "../supabase/migrations/0012.sql"), "utf8"));
+  });
+});

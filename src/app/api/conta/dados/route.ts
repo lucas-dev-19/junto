@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { limitHit } from "@/lib/rate-limit";
 import { mesmaOrigem, VERSAO_PRIVACIDADE } from "@/lib/privacidade";
+import { BUCKET_FOTOS_CHAT } from "@/lib/fotos-chat";
 
 /**
  * LGPD, art. 18, II e V: cópia dos dados da pessoa, em JSON (formato aberto, serve para levar a outro serviço).
@@ -31,6 +32,10 @@ export async function GET(req: Request) {
     supabase.from("privacidade_pedidos").select("*").eq("user_id", me),
   ]);
 
+  // Fotos enviadas no chat: links temporários (24 h) para baixar os arquivos.
+  const caminhos = (mensagens.data ?? []).map((m) => m.image_path as string | null).filter((p): p is string => !!p);
+  const links = caminhos.length ? (await supabase.storage.from(BUCKET_FOTOS_CHAT).createSignedUrls(caminhos, 86_400)).data ?? [] : [];
+
   const dados = {
     gerado_em: new Date().toISOString(),
     politica_de_privacidade: { versao_em_vigor: VERSAO_PRIVACIDADE, endereco: "/privacidade" },
@@ -42,6 +47,7 @@ export async function GET(req: Request) {
     convites_criados: convites.data ?? [],
     conversas: conversas.data ?? [],
     mensagens_enviadas: mensagens.data ?? [],
+    fotos_do_chat: links.map((l) => ({ caminho: l.path, link_para_baixar_24h: l.signedUrl })),
     chamadas: chamadas.data ?? [],
     participacoes_em_chamadas: participacoes.data ?? [],
     pedidos_de_privacidade: pedidos.data ?? [],
