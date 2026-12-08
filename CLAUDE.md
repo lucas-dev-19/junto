@@ -149,6 +149,7 @@ Na dúvida se algo custa, pergunte antes de fazer.
 - Celular: uma coluna só. A lista de conversas aparece só em `/`; as outras telas ocupam a tela toda, e as abas ficam embaixo.
 - Foto de perfil: o banco guarda só o caminho (`<id>/<nome>.jpg`) no bucket `avatars`, nunca uma URL livre.
 - Mensagens (0012): só quem enviou edita ou apaga. Apagar é para todos e limpa texto e foto (fica "Mensagem apagada"); editar marca `edited_at` e apaga as traduções antigas. Fotos do chat ficam no bucket **privado** `fotos-chat`, na pasta de quem enviou (`<id>/<nome>.jpg`), reduzidas no navegador para no máximo 1600 px; a tela abre por link temporário (`createSignedUrls`). Mensagem apagada ou só com foto não vai para o tradutor.
+- Página inicial e SEO: sem login, `/` mostra a apresentação (`src/app/apresentacao`, por rewrite no middleware); com login, as conversas. O padrão do site é `noindex` (layout raiz). Só a apresentação, `/privacidade` e `/termos` pedem indexação; página pública nova entra em `PAGINAS_INDEXAVEIS` (`src/lib/site.ts`), no `PUBLIC` do middleware e no teste `tests/site.test.ts`. A apresentação, os termos e os dados estruturados só dizem o que o Junto faz de verdade: nada de nota, depoimento, empresa, endereço ou contato inventado. O código do Google Search Console fica na variável `GOOGLE_SITE_VERIFICATION` da Vercel, nunca no código.
 - Não instale dependência sem necessidade.
 - Atualize a documentação quando mudar o comportamento:
   - `README.md` para visão geral e como rodar;

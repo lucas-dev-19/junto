@@ -2,8 +2,16 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Logo } from "@/components/Logo";
 import { VERSAO_PRIVACIDADE } from "@/lib/privacidade";
+import { openGraph } from "@/lib/site";
 
-export const metadata: Metadata = { title: "Política de Privacidade — Junto", description: "Como o Junto trata os seus dados pessoais, de acordo com a LGPD." };
+const DESCRICAO = "Como o Junto trata os seus dados pessoais, de acordo com a LGPD.";
+export const metadata: Metadata = {
+  title: "Política de Privacidade",
+  description: DESCRICAO,
+  robots: { index: true, follow: true },
+  alternates: { canonical: "/privacidade" },
+  openGraph: openGraph({ title: "Política de Privacidade | Junto", description: DESCRICAO, url: "/privacidade" }),
+};
 
 const data = VERSAO_PRIVACIDADE.split("-").reverse().join("/");
 
