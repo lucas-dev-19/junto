@@ -1,8 +1,23 @@
 import type { Metadata, Viewport } from "next";
 import { SCRIPT_TEMA } from "@/lib/tema";
+import { IMAGEM_COMPARTILHAR, openGraph, SITE_DESCRICAO, SITE_NOME, SITE_TITULO, SITE_URL, VERIFICACAO_GOOGLE } from "@/lib/site";
 import "./globals.css";
 
-export const metadata: Metadata = { title: "Junto — a conversa aproxima", description: "Converse com qualquer pessoa, em qualquer idioma." };
+/**
+ * Padrão de todo o site: NÃO indexar (login, cadastro, app, chamadas…). Só as páginas públicas de apresentação
+ * (/, /privacidade, /termos) liberam a indexação no próprio metadata. A proteção das páginas privadas continua
+ * sendo o login (middleware); o noindex só evita que o Google liste telas de entrada.
+ */
+export const metadata: Metadata = {
+  metadataBase: new URL(SITE_URL),
+  title: { default: SITE_TITULO, template: "%s | Junto" },
+  description: SITE_DESCRICAO,
+  applicationName: SITE_NOME,
+  robots: { index: false, follow: true },
+  openGraph: openGraph({ title: SITE_TITULO, description: SITE_DESCRICAO, url: "/" }),
+  twitter: { card: "summary_large_image", title: SITE_TITULO, description: SITE_DESCRICAO, images: [IMAGEM_COMPARTILHAR] },
+  verification: VERIFICACAO_GOOGLE ? { google: VERIFICACAO_GOOGLE } : undefined,
+};
 export const viewport: Viewport = {
   width: "device-width", initialScale: 1,
   themeColor: [{ media: "(prefers-color-scheme: light)", color: "#5B4FE0" }, { media: "(prefers-color-scheme: dark)", color: "#100F1D" }],

@@ -103,6 +103,20 @@ Para só conferir, sem mudar nada, use `npm run publicar:checar`.
   3. Ponha no `.env.local`: `SMTP_HOST=smtp-relay.brevo.com`, `SMTP_PORTA=587`, `SMTP_USUARIO` (o login SMTP que a Brevo mostra), `SMTP_SENHA` (a chave SMTP) e `SMTP_REMETENTE` (o e-mail confirmado).
   4. Rode `npm run email:configurar`. Ele grava o SMTP nos dois Supabase e sobe o limite para 60 e-mails por hora.
 
+## Google Search Console (aparecer no Google)
+
+O site já está pronto para o Google: página inicial pública com título e descrição, `/robots.txt`, `/sitemap.xml` (só a apresentação, a Política de Privacidade e os Termos), imagem de compartilhamento e `noindex` em login, cadastro e no app. Falta só o dono do site provar ao Google que o site é dele:
+
+1. Entre em https://search.google.com/search-console com a conta Google que vai cuidar do site e toque em **Adicionar propriedade**.
+2. Escolha **Prefixo do URL** e digite `https://junto-omega.vercel.app` (ou o domínio novo, se mudar). O tipo **Domínio** não serve para endereço `.vercel.app`.
+3. Em **Outros métodos de verificação**, escolha **Tag HTML**. O Google mostra algo como `<meta name="google-site-verification" content="CÓDIGO" />`. Copie só o **CÓDIGO** (não é segredo, mas não precisa ir para o Git).
+4. Grave o código na Vercel, projeto `junto`, ambiente **Production**, como a variável `GOOGLE_SITE_VERIFICATION`. O Claude faz isso pela API se você mandar o código no chat. O código não fica no repositório: `src/lib/site.ts` lê a variável e o layout gera a tag sozinho.
+5. Publique (a variável só entra numa versão nova do site) e toque em **Verificar** no Search Console.
+6. Em **Sitemaps**, envie `sitemap.xml`. Em **Inspeção de URL**, peça a indexação de `/`.
+7. O Google leva de alguns dias a algumas semanas para mostrar o site na busca.
+
+Mudou de domínio? Grave `SITE_URL` na Vercel com o endereço novo (sem barra no fim): canonical, sitemap, robots e Open Graph passam a usar ele.
+
 ## Testar no localhost
 
 1. `npm run dev` e abra http://localhost:3000.
