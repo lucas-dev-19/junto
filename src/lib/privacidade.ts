@@ -4,7 +4,7 @@
  * Data da versão em vigor da política (/privacidade). Mudou algo relevante na política? Troque a data:
  * todo mundo verá a tela de aceite de novo no próximo acesso.
  */
-export const VERSAO_PRIVACIDADE = "2026-12-02";
+export const VERSAO_PRIVACIDADE = "2026-12-07";
 
 export function precisaAceitar(versaoAceita: string | null | undefined): boolean {
   return versaoAceita !== VERSAO_PRIVACIDADE;

@@ -54,3 +54,13 @@ body { background: var(--color-fundo); color: var(--color-tinta); font-family: v
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 @keyframes pulso { 0%,100% { transform: scale(1); opacity: 1 } 50% { transform: scale(1.35); opacity: .55 } }
 .pulso { animation: pulso 1.4s ease-in-out infinite; }
+/* Apresentação (landing): entrada suave no topo e blocos que surgem ao rolar. Só CSS, sem biblioteca.
+   Sem suporte a animation-timeline, o conteúdo aparece normalmente. Com "reduzir movimento", nada se mexe (regra acima). */
+@keyframes aparecer { from { opacity: 0; transform: translateY(14px) } to { opacity: 1; transform: none } }
+.aparecer { animation: aparecer .6s ease-out both; }
+@supports (animation-timeline: view()) {
+  /* "forwards" e não "both": antes de entrar na tela o bloco fica visível (captura de página inteira, impressão e robôs veem tudo). */
+  .surgir { animation: aparecer linear forwards; animation-timeline: view(); animation-range: entry 0% entry 40%; }
+}
+html:has(.landing) { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html:has(.landing) { scroll-behavior: auto; } }

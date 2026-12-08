@@ -2,8 +2,16 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Logo } from "@/components/Logo";
 import { VERSAO_PRIVACIDADE } from "@/lib/privacidade";
+import { openGraph } from "@/lib/site";
 
-export const metadata: Metadata = { title: "Política de Privacidade — Junto", description: "Como o Junto trata os seus dados pessoais, de acordo com a LGPD." };
+const DESCRICAO = "Como o Junto trata os seus dados pessoais, de acordo com a LGPD.";
+export const metadata: Metadata = {
+  title: "Política de Privacidade",
+  description: DESCRICAO,
+  robots: { index: true, follow: true },
+  alternates: { canonical: "/privacidade" },
+  openGraph: openGraph({ title: "Política de Privacidade | Junto", description: DESCRICAO, url: "/privacidade" }),
+};
 
 const data = VERSAO_PRIVACIDADE.split("-").reverse().join("/");
 
@@ -40,7 +48,7 @@ export default function PrivacidadePage() {
           <ul>
             <li><b>Conta:</b> e-mail e senha (a senha é guardada embaralhada, ninguém consegue lê-la).</li>
             <li><b>Perfil:</b> nome, nome de usuário, idioma principal, cor e, se você quiser, uma foto.</li>
-            <li><b>Conversas:</b> mensagens que você envia e as traduções delas; pedidos de amizade, bloqueios, denúncias e convites.</li>
+            <li><b>Conversas:</b> mensagens que você envia (inclusive as editadas), as traduções delas e as fotos que você manda no chat; pedidos de amizade, bloqueios, denúncias e convites. Mensagem apagada perde o texto e a foto na hora, para todos.</li>
             <li><b>Chamadas:</b> quem participou, quando começou e terminou. <b>O áudio e o vídeo não são gravados.</b></li>
             <li><b>Aceite desta política:</b> a versão aceita, a data e a sua declaração de ter 18 anos ou mais.</li>
             <li><b>Dados técnicos:</b> os provedores registram o endereço IP e dados de acesso por pouco tempo, para segurança. Usamos um cookie de sessão para manter você conectado e guardamos no seu navegador a escolha de modo claro ou escuro. Não há cookies de propaganda nem de análise.</li>
@@ -57,11 +65,11 @@ export default function PrivacidadePage() {
 
         <Secao titulo="4. Com quem os dados são compartilhados">
           <ul>
-            <li><b>Supabase</b> (EUA): banco de dados, login e armazenamento da foto.</li>
+            <li><b>Supabase</b> (EUA): banco de dados, login e armazenamento das fotos (de perfil e do chat).</li>
             <li><b>Vercel</b> (EUA): hospedagem do site.</li>
             <li><b>Google Gemini</b> (EUA): tradução de texto e de voz. Recebe o texto das mensagens e o áudio de quem fala na chamada. Veja o aviso sobre o plano gratuito no resumo.</li>
             <li><b>Cloudflare</b>: retransmite as chamadas quando a conexão direta não é possível. O áudio e o vídeo passam criptografados e a Cloudflare não tem acesso ao conteúdo.</li>
-            <li><b>Outras pessoas no Junto</b>: quem estiver logado pode encontrar você pelo nome ou usuário e ver seu nome, usuário, idioma, cor e foto. A foto fica num endereço público, difícil de adivinhar. Suas mensagens só são vistas por quem participa da conversa.</li>
+            <li><b>Outras pessoas no Junto</b>: quem estiver logado pode encontrar você pelo nome ou usuário e ver seu nome, usuário, idioma, cor e foto. A foto fica num endereço público, difícil de adivinhar. Suas mensagens e as fotos do chat só são vistas por quem participa da conversa (as fotos do chat ficam em área fechada, abertas só por links temporários).</li>
             <li>Autoridades, só quando a lei obrigar.</li>
           </ul>
         </Secao>
@@ -73,7 +81,7 @@ export default function PrivacidadePage() {
         <Secao titulo="6. Por quanto tempo guardamos">
           <ul>
             <li>Enquanto sua conta existir.</li>
-            <li>Ao excluir a conta, apagamos na hora o perfil, a foto, as mensagens que você enviou e as traduções delas, amizades, bloqueios, denúncias feitas, convites, registros de chamadas e pedidos de privacidade.</li>
+            <li>Ao excluir a conta, apagamos na hora o perfil, a foto, as fotos enviadas no chat, as mensagens que você enviou e as traduções delas, amizades, bloqueios, denúncias feitas, convites, registros de chamadas e pedidos de privacidade.</li>
             <li>Contagens de limite de uso são apagadas em até 2 dias. Registros técnicos e cópias de segurança dos provedores seguem os prazos deles.</li>
             <li>O que já foi enviado ao Google Gemini segue as regras do Google para o plano gratuito.</li>
           </ul>

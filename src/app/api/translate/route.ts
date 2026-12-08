@@ -18,8 +18,10 @@ export async function POST(req: Request) {
   if (!parsed.success) return NextResponse.json({ error: "invalid_input" }, { status: 400 });
 
   // RLS garante que só membros da conversa enxergam a mensagem.
-  const { data: msg } = await supabase.from("messages").select("id, conversation_id, sender_id, original_text, original_language").eq("id", parsed.data.message_id).maybeSingle();
+  const { data: msg } = await supabase.from("messages").select("id, conversation_id, sender_id, original_text, original_language, deleted_at").eq("id", parsed.data.message_id).maybeSingle();
   if (!msg) return NextResponse.json({ error: "not_found" }, { status: 404 });
+  // Apagada ou só foto: não há texto para traduzir (e não gasta a cota do Gemini).
+  if (msg.deleted_at || !msg.original_text.trim()) return NextResponse.json({ results: [] });
 
   const { data: members } = await supabase.from("conversation_members").select("user_id, profiles(primary_language)").eq("conversation_id", msg.conversation_id);
   const targets = [...new Set((members ?? []).filter((m) => m.user_id !== msg.sender_id)
