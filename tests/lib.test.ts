@@ -746,3 +746,37 @@ describe("mensagens: apagar, editar, fotos e emojis", () => {
     expect(await ler("src/app/api/translate/route.ts")).toContain("if (msg.deleted_at || !msg.original_text.trim()) return NextResponse.json({ results: [] });");
   });
 });
+
+describe("conversa: respostas, reações, visto e digitando (0015)", () => {
+  it("resumo da mensagem citada: apagada, foto, voz e texto longo", async () => {
+    const { resumoDaMensagem } = await import("@/lib/conversa");
+    expect(resumoDaMensagem({ original_text: "oi", deleted_at: "2026-12-12", image_path: null })).toBe("Mensagem apagada");
+    expect(resumoDaMensagem({ original_text: "", image_path: "a/b.jpg" })).toBe("📷 Foto");
+    expect(resumoDaMensagem({ original_text: "praia", image_path: "a/b.jpg" })).toBe("📷 praia");
+    expect(resumoDaMensagem({ original_text: "", image_path: null, audio_path: "a/b.webm" })).toBe("🎤 Mensagem de voz");
+    expect(resumoDaMensagem({ original_text: "Olá", image_path: null }, "Hola")).toBe("Hola");
+    expect(resumoDaMensagem({ original_text: "x".repeat(200), image_path: null }, null, 10)).toBe("xxxxxxxxx…");
+  });
+  it("reações agrupadas na ordem da lista, com a minha marcada e as tiradas fora", async () => {
+    const { contarReacoes } = await import("@/lib/conversa");
+    expect(contarReacoes({ a: "❤️", b: "👍", c: "❤️", d: null }, "c")).toEqual([
+      { emoji: "👍", n: 1, minha: false }, { emoji: "❤️", n: 2, minha: true }]);
+    expect(contarReacoes(undefined, "a")).toEqual([]);
+  });
+  it("visto: conta só as outras pessoas que leram depois da mensagem", async () => {
+    const { quantosViram } = await import("@/lib/conversa");
+    const leituras = { eu: "2026-12-12T10:00:00Z", ana: "2026-12-12T10:05:00Z", bia: "2026-12-12T09:00:00Z" };
+    expect(quantosViram(leituras, "2026-12-12T10:01:00Z", "eu")).toBe(1);
+    expect(quantosViram(leituras, "2026-12-12T11:00:00Z", "eu")).toBe(0);
+  });
+  it("digitando some depois de 4 s sem aviso novo", async () => {
+    const { digitandoAgora } = await import("@/lib/conversa");
+    expect(digitandoAgora({ ana: 10_000, bia: 1_000 }, 12_000)).toEqual(["ana"]);
+    expect(digitandoAgora({ ana: 10_000 }, 14_001)).toEqual([]);
+  });
+  it("ler em voz alta usa o código de voz do idioma", async () => {
+    const { vozDoIdioma } = await import("@/lib/languages");
+    expect(vozDoIdioma("pt")).toBe("pt-BR");
+    expect(vozDoIdioma("ja")).toBe("ja-JP");
+  });
+});

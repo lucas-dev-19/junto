@@ -8,5 +8,10 @@ export type Message = {
   /** Mensagem editada (0012). */ edited_at?: string | null;
   /** Apagada para todos: texto e foto somem (0012). */ deleted_at?: string | null;
   /** Foto no bucket privado "fotos-chat" (0012). */ image_path?: string | null;
+  /** Mensagem respondida, da mesma conversa (0015). */ reply_to?: string | null;
 };
+/** Reação com emoji: uma por pessoa em cada mensagem; emoji vazio = reação tirada (0015). */
+export type Reaction = { message_id: string; user_id: string; conversation_id: string; emoji: string | null };
+/** Emojis aceitos pelo banco nas reações (0015). */
+export const EMOJIS_REACAO = ["👍", "❤️", "😂", "😮", "😢", "🙏"] as const;
 export type Translation = { id: string; message_id: string; target_language: string; translated_text: string | null; status: "ok" | "failed" };

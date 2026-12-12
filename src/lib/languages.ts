@@ -21,3 +21,9 @@ export function languageName(code: string): string {
 export function targetLanguagesFor(senderId: string, members: { user_id: string; primary_language: string }[]): string[] {
   return [...new Set(members.filter((m) => m.user_id !== senderId).map((m) => m.primary_language))];
 }
+
+/** Código de voz (BCP 47) para ler em voz alta no idioma da mensagem. */
+const VOZ: Record<string, string> = { pt: "pt-BR", es: "es-ES", en: "en-US", fr: "fr-FR", de: "de-DE", it: "it-IT", ja: "ja-JP" };
+export function vozDoIdioma(code: string): string {
+  return VOZ[code] ?? code;
+}

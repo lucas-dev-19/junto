@@ -20,7 +20,7 @@ export async function GET(req: Request) {
   if (!rl.ok) return NextResponse.json({ error: "rate_limited" }, { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } });
 
   const me = user.id;
-  const [perfil, amizades, bloqueios, denuncias, convites, conversas, mensagens, chamadas, participacoes, pedidos] = await Promise.all([
+  const [perfil, amizades, bloqueios, denuncias, convites, conversas, mensagens, chamadas, participacoes, pedidos, reacoes] = await Promise.all([
     // O perfil completo (com maioridade e data do aceite) só sai pela função meu_perfil(): a tabela esconde essas colunas.
     supabase.rpc("meu_perfil"),
     supabase.from("friendships").select("*").or(`requester_id.eq.${me},addressee_id.eq.${me}`),
@@ -32,6 +32,7 @@ export async function GET(req: Request) {
     supabase.from("calls").select("*").or(`caller_id.eq.${me},callee_id.eq.${me}`),
     supabase.from("call_participants").select("*").eq("user_id", me),
     supabase.from("privacidade_pedidos").select("*").eq("user_id", me),
+    supabase.from("message_reactions").select("message_id, emoji, updated_at").eq("user_id", me).not("emoji", "is", null),
   ]);
 
   // Fotos enviadas no chat: links temporários (24 h) para baixar os arquivos.
@@ -49,6 +50,7 @@ export async function GET(req: Request) {
     convites_criados: convites.data ?? [],
     conversas: conversas.data ?? [],
     mensagens_enviadas: mensagens.data ?? [],
+    reacoes_feitas: reacoes.data ?? [],
     fotos_do_chat: links.map((l) => ({ caminho: l.path, link_para_baixar_24h: l.signedUrl })),
     chamadas: chamadas.data ?? [],
     participacoes_em_chamadas: participacoes.data ?? [],
