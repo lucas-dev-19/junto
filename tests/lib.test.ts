@@ -424,13 +424,24 @@ describe("/api/health", () => {
     let res = await GET(); const text = await res.text();
     expect(res.status).toBe(200);
     expect(JSON.parse(text).checks).toEqual({ database: true }); // não revela quais chaves existem
+    expect(JSON.parse(text).versao).toBeNull();
     expect(text).not.toMatch(/SEGREDO|gemini|service/i);
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("timeout")));
     res = await GET();
     expect(res.status).toBe(503);
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("boom", { status: 502 })));
     expect((await GET()).status).toBe(503);
-    vi.unstubAllGlobals(); delete process.env.GEMINI_API_KEY; delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    process.env.VERCEL_GIT_COMMIT_SHA = "7b02534c23db5c3e23690e2e923447e496ca430f";
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("[]", { status: 200 })));
+    expect((await (await GET()).json()).versao).toBe("7b02534c23db5c3e23690e2e923447e496ca430f"); // o Publicar espera por este commit
+    vi.unstubAllGlobals(); delete process.env.GEMINI_API_KEY; delete process.env.SUPABASE_SERVICE_ROLE_KEY; delete process.env.VERCEL_GIT_COMMIT_SHA;
+  });
+
+  it("o Publicar espera o commit da publicação aparecer no /api/health", async () => {
+    const { readFileSync } = await import("node:fs");
+    const w = readFileSync(".github/workflows/publicar.yml", "utf8");
+    expect(w).toContain("$SITE/api/health");
+    expect(w).toContain('[ "$agora" = "$GITHUB_SHA" ]');
   });
 });
 
