@@ -780,3 +780,41 @@ describe("conversa: respostas, reações, visto e digitando (0015)", () => {
     expect(vozDoIdioma("ja")).toBe("ja-JP");
   });
 });
+
+describe("histórico de chamadas", () => {
+  const base = { id: "c", conversation_id: "v", caller_id: "eu", callee_id: "ana", created_at: "2026-12-12T10:00:00Z", answered_at: null, ended_at: null } as const;
+  const agora = Date.parse("2026-12-12T12:00:00Z");
+  it("descreve feita, recebida, perdida, não atendida, recusada e tocando", async () => {
+    const { descreverChamada } = await import("@/lib/chamadas");
+    const atendida = { ...base, status: "ended" as const, answered_at: "2026-12-12T10:00:10Z", ended_at: "2026-12-12T10:03:10Z" };
+    expect(descreverChamada(atendida, "eu", agora)).toEqual({ rotulo: "Feita", perdida: false, duracao: "3 min" });
+    expect(descreverChamada(atendida, "ana", agora).rotulo).toBe("Recebida");
+    const perdida = { ...base, status: "missed" as const };
+    expect(descreverChamada(perdida, "ana", agora)).toEqual({ rotulo: "Perdida", perdida: true, duracao: null });
+    expect(descreverChamada(perdida, "eu", agora).rotulo).toBe("Não atendida");
+    // Encerrada sem ninguém atender (quem ligou desistiu) também é perdida para quem recebeu.
+    expect(descreverChamada({ ...base, status: "ended" }, "ana", agora).perdida).toBe(true);
+    expect(descreverChamada({ ...base, status: "declined" }, "ana", agora).rotulo).toBe("Recusada");
+    expect(descreverChamada({ ...base, status: "ringing", created_at: "2026-12-12T11:59:30Z" }, "ana", agora).rotulo).toBe("Tocando agora");
+    // "Tocando" há horas: quem ligou fechou o app; vale como perdida.
+    expect(descreverChamada({ ...base, status: "ringing" }, "ana", agora).perdida).toBe(true);
+  });
+  it("duração e data legíveis", async () => {
+    const { duracaoLegivel, quandoFoi } = await import("@/lib/chamadas");
+    expect(duracaoLegivel(45_000)).toBe("45 s");
+    expect(duracaoLegivel(65 * 60_000)).toBe("1 h 05 min");
+    const ref = new Date(2026, 11, 12, 15, 0);
+    expect(quandoFoi(new Date(2026, 11, 12, 9, 5).toISOString(), ref)).toBe("Hoje, 09:05");
+    expect(quandoFoi(new Date(2026, 11, 11, 22, 0).toISOString(), ref)).toBe("Ontem, 22:00");
+    expect(quandoFoi(new Date(2026, 11, 5, 8, 0).toISOString(), ref)).toBe("05/12, 08:00");
+  });
+  it("conta só as perdidas por mim depois da última visita ao histórico", async () => {
+    const { contarPerdidas } = await import("@/lib/chamadas");
+    const lista = [
+      { ...base, id: "1", status: "missed" as const, callee_id: "ana" },
+      { ...base, id: "2", status: "missed" as const, callee_id: "ana", created_at: "2026-12-12T08:00:00Z" },
+      { ...base, id: "3", status: "missed" as const, callee_id: "bia" },
+    ];
+    expect(contarPerdidas(lista, "ana", Date.parse("2026-12-12T09:00:00Z"), agora)).toBe(1);
+  });
+});

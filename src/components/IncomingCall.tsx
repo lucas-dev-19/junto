@@ -21,6 +21,8 @@ export function IncomingCall({ me, onAccepted }: { me: Profile; onAccepted(id: s
       .on("postgres_changes", { event: "UPDATE", schema: "public", table: "calls", filter: `callee_id=eq.${me.id}` }, (p) => {
         const row = p.new as { id: string; status: string };
         setCall((c) => (c && c.id === row.id && row.status !== "ringing" ? null : c));
+        // Avisa o número de chamadas perdidas na aba Chamadas.
+        if (row.status !== "ringing" && row.status !== "active") window.dispatchEvent(new Event("junto:chamadas"));
       })
       .subscribe();
     // Convites para entrar numa chamada em grupo ficam em canal próprio: se a tabela ainda não existir, as chamadas 1:1 não são afetadas.

@@ -9,6 +9,7 @@ import { Avatar, Button } from "./ui";
 import { IncomingCall } from "./IncomingCall";
 import { Icone, type NomeIcone } from "./Icone";
 import { PortaoDePermissoes } from "./PortaoDePermissoes";
+import { CHAVE_CHAMADAS_VISTAS, contarPerdidas, type ChamadaDoHistorico } from "@/lib/chamadas";
 
 export function Shell({ me, children }: { me: Profile; children: React.ReactNode }) {
   const supabase = useMemo(() => createClient(), []);
@@ -18,6 +19,21 @@ export function Shell({ me, children }: { me: Profile; children: React.ReactNode
   const [q, setQ] = useState("");
   const [online, setOnline] = useState(true);
   const [pending, setPending] = useState(0);
+  const [perdidas, setPerdidas] = useState(0);
+
+  // Chamadas perdidas desde a última visita ao histórico (guardado no aparelho). Primeira vez no aparelho: começa do zero.
+  const contarChamadas = useCallback(async () => {
+    let desde = Number(localStorage.getItem(CHAVE_CHAMADAS_VISTAS));
+    if (!desde) { desde = Date.now(); localStorage.setItem(CHAVE_CHAMADAS_VISTAS, String(desde)); }
+    const { data } = await supabase.from("calls").select("id, conversation_id, caller_id, callee_id, status, created_at, answered_at, ended_at")
+      .eq("callee_id", me.id).gt("created_at", new Date(desde).toISOString()).limit(50);
+    setPerdidas(contarPerdidas((data ?? []) as ChamadaDoHistorico[], me.id, desde));
+  }, [supabase, me.id]);
+  useEffect(() => {
+    const recontar = () => { void contarChamadas(); };
+    window.addEventListener("junto:chamadas-vistas", recontar); window.addEventListener("junto:chamadas", recontar);
+    return () => { window.removeEventListener("junto:chamadas-vistas", recontar); window.removeEventListener("junto:chamadas", recontar); };
+  }, [contarChamadas]);
 
   const load = useCallback(async () => {
     const [{ data }, { count }] = await Promise.all([
@@ -26,7 +42,8 @@ export function Shell({ me, children }: { me: Profile; children: React.ReactNode
     ]);
     setConvs(((data ?? []) as Overview[]).map((c) => ({ ...c, unread: Number(c.unread) })));
     setPending(count ?? 0);
-  }, [supabase, me.id]);
+    void contarChamadas();
+  }, [supabase, me.id, contarChamadas]);
 
   // Vários eventos seguidos viram uma única recarga.
   const loadTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -90,12 +107,12 @@ export function Shell({ me, children }: { me: Profile; children: React.ReactNode
             </Link>
           ))}
         </nav>
-        <Abas pathname={pathname} pending={pending} />
+        <Abas pathname={pathname} pending={pending} perdidas={perdidas} />
       </aside>
       <main className={`${naLista ? "hidden md:flex" : "flex"} min-w-0 flex-1 flex-col`}>
         {children}
         {/* Celular: nas abas (Contatos, Perfil, Ajustes) a barra continua embaixo, com Conversas para voltar. */}
-        {naAba && <div className="md:hidden"><Abas pathname={pathname} pending={pending} /></div>}
+        {naAba && <div className="md:hidden"><Abas pathname={pathname} pending={pending} perdidas={perdidas} /></div>}
       </main>
       <IncomingCall me={me} onAccepted={(id) => router.push(`/chamada/${id}`)} />
       <PortaoDePermissoes />
@@ -105,6 +122,7 @@ export function Shell({ me, children }: { me: Profile; children: React.ReactNode
 
 const ABAS: { href: string; nome: string; icone: NomeIcone; soCelular?: boolean }[] = [
   { href: "/", nome: "Conversas", icone: "chat", soCelular: true },
+  { href: "/chamadas", nome: "Chamadas", icone: "phone" },
   { href: "/contatos", nome: "Contatos", icone: "people" },
   { href: "/perfil", nome: "Perfil", icone: "user" },
   { href: "/configuracoes", nome: "Ajustes", icone: "gear" },
@@ -114,7 +132,7 @@ const ABAS: { href: string; nome: string; icone: NomeIcone; soCelular?: boolean 
  * Barra de abas, com ícone e nome. No celular fica sempre embaixo e inclui "Conversas" (a lista);
  * no computador a lista já está ao lado, então "Conversas" some.
  */
-function Abas({ pathname, pending }: { pathname: string; pending: number }) {
+function Abas({ pathname, pending, perdidas }: { pathname: string; pending: number; perdidas: number }) {
   return (
     <nav aria-label="Abas" className="flex items-stretch gap-1 border-t border-marca/10 bg-cartao px-2 pt-2 text-[11px] font-bold" style={{ paddingBottom: "max(0.5rem, env(safe-area-inset-bottom))" }}>
       {ABAS.map((a) => {
@@ -124,6 +142,7 @@ function Abas({ pathname, pending }: { pathname: string; pending: number }) {
             className={`relative flex-1 flex-col items-center gap-0.5 rounded-2xl py-1.5 transition ${a.soCelular ? "flex md:hidden" : "flex"} ${ativa ? "text-realce" : "text-tinta-suave hover:text-tinta"}`}>
             <span className={`flex h-8 w-14 items-center justify-center rounded-full transition ${ativa ? "bg-marca-clara" : ""}`}><Icone nome={a.icone} className="h-[22px] w-[22px]" /></span>
             {a.nome}
+            {a.href === "/chamadas" && perdidas > 0 && <span aria-label={`${perdidas} ${perdidas === 1 ? "chamada perdida" : "chamadas perdidas"}`} className="absolute right-[18%] top-0.5 rounded-full bg-perigo px-1.5 text-[10px] text-white">{perdidas}</span>}
             {a.href === "/contatos" && pending > 0 && <span aria-label={`${pending} pedidos de amizade`} className="absolute right-[18%] top-0.5 rounded-full bg-acento px-1.5 text-[10px] text-noite">{pending}</span>}
           </Link>
         );
