@@ -5,10 +5,11 @@ import { usePathname, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import type { Overview, Profile } from "@/lib/types";
 import { Logo } from "./Logo";
-import { Avatar, Button } from "./ui";
+import { Avatar, AvatarDoGrupo, Button } from "./ui";
 import { IncomingCall } from "./IncomingCall";
 import { Icone, type NomeIcone } from "./Icone";
 import { PortaoDePermissoes } from "./PortaoDePermissoes";
+import { previaDoGrupo } from "@/lib/grupos";
 import { CHAVE_CHAMADAS_VISTAS, contarPerdidas, type ChamadaDoHistorico } from "@/lib/chamadas";
 import { ativarNotificacoes, CHAVE_AVISO_DISPENSADO, guardarPedidoDeInstalacao, registrarServiceWorker, sincronizarNotificacoes, suportaNotificacoes } from "@/lib/push-cliente";
 
@@ -58,7 +59,7 @@ export function Shell({ me, children }: { me: Profile; children: React.ReactNode
 
   const load = useCallback(async () => {
     const [{ data }, { count }] = await Promise.all([
-      supabase.rpc("conversation_overview"),
+      supabase.rpc("lista_de_conversas"),
       supabase.from("friendships").select("id", { count: "exact", head: true }).eq("addressee_id", me.id).eq("status", "pending"),
     ]);
     setConvs(((data ?? []) as Overview[]).map((c) => ({ ...c, unread: Number(c.unread) })));
@@ -89,7 +90,9 @@ export function Shell({ me, children }: { me: Profile; children: React.ReactNode
       .on(pg, { event: "*", schema: "public", table: "friendships", filter: `requester_id=eq.${me.id}` }, scheduleLoad);
     // O filtro "in" aceita até 100 valores: agrupamos as conversas em blocos de 100 (até 500; além disso vale a recarga periódica).
     for (let i = 0; i < ids.length && i < 500; i += 100) {
-      ch = ch.on(pg, { event: "INSERT", schema: "public", table: "messages", filter: `conversation_id=in.(${ids.slice(i, i + 100).join(",")})` }, scheduleLoad);
+      ch = ch.on(pg, { event: "INSERT", schema: "public", table: "messages", filter: `conversation_id=in.(${ids.slice(i, i + 100).join(",")})` }, scheduleLoad)
+        // Nome do grupo trocado por alguém do grupo.
+        .on(pg, { event: "UPDATE", schema: "public", table: "conversations", filter: `id=in.(${ids.slice(i, i + 100).join(",")})` }, scheduleLoad);
     }
     ch.subscribe((st) => setOnline(st === "SUBSCRIBED"));
     return () => { supabase.removeChannel(ch); };
@@ -99,7 +102,7 @@ export function Shell({ me, children }: { me: Profile; children: React.ReactNode
   // Ajustes) ocupa a tela toda. Antes só chat e chamada apareciam, e as abas do rodapé não abriam nada no celular.
   const naLista = pathname === "/";
   const naAba = ABAS.some((a) => a.href === pathname);
-  const filtered = convs.filter((c) => (c.other_name + c.other_username).toLowerCase().includes(q.toLowerCase()));
+  const filtered = convs.filter((c) => `${c.nome ?? ""} ${c.other_name ?? ""} ${c.other_username ?? ""}`.toLowerCase().includes(q.toLowerCase()));
 
   return (
     <div className="flex h-dvh">
@@ -119,10 +122,12 @@ export function Shell({ me, children }: { me: Profile; children: React.ReactNode
             </div>))}
           {filtered.map((c) => (
             <Link key={c.conversation_id} href={`/c/${c.conversation_id}`} className={`flex items-center gap-3 rounded-2xl p-3 ${pathname === `/c/${c.conversation_id}` ? "bg-marca-clara" : "hover:bg-fundo"}`}>
-              <Avatar name={c.other_name} color={c.other_color} photo={c.other_photo} />
+              {c.grupo ? <AvatarDoGrupo /> : <Avatar name={c.other_name ?? "?"} color={c.other_color} photo={c.other_photo} />}
               <span className="min-w-0 flex-1">
-                <span className="block truncate font-bold">{c.other_name}</span>
-                <span className="block truncate text-sm text-tinta-suave">{c.last_text ?? "Diga olá 👋"}</span>
+                <span className="block truncate font-bold">{c.grupo ? c.nome : c.other_name}</span>
+                <span className="block truncate text-sm text-tinta-suave">
+                  {c.grupo ? previaDoGrupo(c.last_text, c.last_sender_id, me.id, c.last_sender_name) : c.last_text ?? "Diga olá 👋"}
+                </span>
               </span>
               {c.unread > 0 && <span aria-label={`${c.unread} não lidas`} className="rounded-full bg-acento-escuro px-2 py-0.5 text-xs font-extrabold text-white">{c.unread}</span>}
             </Link>

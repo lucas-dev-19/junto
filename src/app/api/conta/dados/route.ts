@@ -28,7 +28,8 @@ export async function GET(req: Request) {
     supabase.from("blocks").select("*").eq("blocker_id", me),
     supabase.from("reports").select("*").eq("reporter_id", me),
     supabase.from("invites").select("*").eq("inviter_id", me),
-    supabase.from("conversation_members").select("*").eq("user_id", me),
+    // Com a conversa: no grupo, o nome e quem criou (0018).
+    supabase.from("conversation_members").select("*, conversations(grupo, nome, criada_por, created_at)").eq("user_id", me),
     supabase.from("messages").select("*, message_translations(target_language, translated_text, status)").eq("sender_id", me).order("created_at").limit(50_000),
     supabase.from("calls").select("*").or(`caller_id.eq.${me},callee_id.eq.${me}`),
     supabase.from("call_participants").select("*").eq("user_id", me),

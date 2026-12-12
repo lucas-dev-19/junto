@@ -6,6 +6,8 @@ import type { Profile } from "@/lib/types";
 import { Avatar, Button } from "@/components/ui";
 import { Icone } from "@/components/Icone";
 import { languageName } from "@/lib/languages";
+import { CriarGrupo } from "@/components/Grupos";
+import { MIN_AMIGOS_GRUPO } from "@/lib/grupos";
 
 type Friendship = { id: string; requester_id: string; addressee_id: string; status: "pending" | "accepted" | "declined" };
 
@@ -19,6 +21,7 @@ export default function ContactsPage() {
   const [invite, setInvite] = useState<string | null>(null); const [msg, setMsg] = useState<string | null>(null);
   // Compartilhar do sistema (celular): só existe em alguns navegadores; conferido depois de abrir (evita diferença com o servidor).
   const [podeCompartilhar, setPodeCompartilhar] = useState(false);
+  const [criandoGrupo, setCriandoGrupo] = useState(false);
   useEffect(() => { setPodeCompartilhar(typeof navigator.share === "function"); }, []);
 
   const load = useCallback(async () => {
@@ -106,15 +109,23 @@ export default function ContactsPage() {
             <li key={f.id} className="flex items-center gap-3 rounded-2xl bg-cartao p-3"><Avatar name={p?.display_name ?? "?"} color={p?.avatar_color} photo={p?.avatar_path} /><span className="flex-1 font-bold">{p?.display_name ?? "Alguém"}</span>
               <Button onClick={() => respond(f.id, "accepted")}>Aceitar</Button><Button variant="soft" onClick={() => respond(f.id, "declined")}>Recusar</Button></li>); })}</ul></section>}
 
-        <section><h2 className="mb-2 font-extrabold">Seus amigos</h2>
+        <section>
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <h2 className="font-extrabold">Seus amigos</h2>
+            {friends.length >= MIN_AMIGOS_GRUPO && (
+              <Button variant="soft" onClick={() => setCriandoGrupo(true)} className="flex items-center gap-1.5 px-4"><Icone nome="people" className="h-[18px] w-[18px]" />Criar grupo</Button>
+            )}
+          </div>
           {friends.length === 0 ? <p className="text-tinta-suave">Você ainda não tem amigos aqui. Crie um link de convite acima e mande para alguém.</p> : <ul className="space-y-1">
             {friends.map((f) => { const p = otherOf(f); return (
               <li key={f.id} className="flex items-center gap-3 rounded-2xl bg-cartao p-3"><Avatar name={p?.display_name ?? "?"} color={p?.avatar_color} photo={p?.avatar_path} /><span className="flex-1"><b>{p?.display_name}</b><span className="block text-sm text-tinta-suave">{p ? languageName(p.primary_language) : ""}</span></span>
                 {p && <Button variant="soft" onClick={() => chat(p.id)}>Conversar</Button>}</li>); })}</ul>}
+          {friends.length >= MIN_AMIGOS_GRUPO && <p className="mt-2 text-sm text-tinta-suave">Em grupo, até 4 pessoas conversam e fazem chamadas juntas, cada uma no seu idioma.</p>}
           {outgoing.length > 0 && <p className="mt-2 text-sm text-tinta-suave">{outgoing.length === 1 ? "1 pedido de amizade esperando resposta." : `${outgoing.length} pedidos de amizade esperando resposta.`}</p>}
         </section>
 
       </div>
+      {criandoGrupo && <CriarGrupo amigos={friends.map(otherOf).filter((p): p is Profile => !!p).sort((a, b) => a.display_name.localeCompare(b.display_name, "pt-BR"))} onClose={() => setCriandoGrupo(false)} />}
     </div>
   );
 }

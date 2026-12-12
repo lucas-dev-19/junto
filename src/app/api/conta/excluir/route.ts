@@ -11,6 +11,7 @@ import { pedidoDoProprioSite } from "@/lib/seguranca";
  * LGPD, art. 18, VI: a pessoa apaga a própria conta. Apagar o usuário do Auth apaga em cascata o perfil, as mensagens
  * enviadas, as traduções delas, amizades, bloqueios, denúncias feitas, convites, chamadas e pedidos de privacidade.
  * A foto de perfil, as fotos e as mensagens de voz enviadas no chat ficam no Storage e são apagadas aqui antes.
+ * Grupos (0018): a pessoa sai de todos antes; se era a última de um grupo, ele some com os arquivos de quem já tinha saído.
  */
 export async function POST(req: Request) {
   if (!pedidoDoProprioSite(req.headers)) return NextResponse.json({ error: "forbidden" }, { status: 403 });
@@ -26,6 +27,16 @@ export async function POST(req: Request) {
 
   let admin: ReturnType<typeof createServiceClient>;
   try { admin = createServiceClient(); } catch { return NextResponse.json({ error: "indisponivel" }, { status: 503 }); }
+
+  // Grupos: sai de cada um com o próprio login (sair_do_grupo). Arquivos de grupo apagado, de qualquer pessoa, saem aqui.
+  const { data: grupos } = await supabase.from("conversations").select("id").eq("grupo", true);
+  for (const g of grupos ?? []) {
+    const { data: sobras } = await supabase.rpc("sair_do_grupo", { p_conversa: g.id });
+    for (const bucket of [BUCKET_FOTOS_CHAT, BUCKET_AUDIOS_CHAT]) {
+      const caminhos = ((sobras ?? []) as { bucket: string; caminho: string }[]).filter((a) => a.bucket === bucket).map((a) => a.caminho);
+      for (let i = 0; i < caminhos.length; i += 1000) await admin.storage.from(bucket).remove(caminhos.slice(i, i + 1000));
+    }
+  }
 
   // Fotos: todos os arquivos da pasta da pessoa.
   const { data: arquivos, error: erroLista } = await admin.storage.from(BUCKET_FOTOS).list(user.id, { limit: 1000 });

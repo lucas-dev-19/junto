@@ -65,6 +65,7 @@ Use k6 (gratuito) contra o app rodando no seu computador com `npm run publico`, 
 
 ## 7. Limites conhecidos (honestidade)
 
+- **Conversas em grupo:** até 4 pessoas por grupo e 20 grupos criados por dia por pessoa (`criar_grupo`). Cada mensagem do grupo é traduzida uma vez por idioma diferente entre os membros (até 3 traduções), dentro do mesmo teto diário da tradução. A lista de conversas (`lista_de_conversas`) faz uma consulta só, com a última mensagem e as não lidas.
 - **Grupo em malha P2P:** vai até 4 pessoas (cada um envia vídeo para cada um). Mais que isso exige um SFU (por exemplo Cloudflare Realtime ou LiveKit). É a evolução natural, não está feito.
 - **Uma sessão Gemini por interlocutor** em chamada de grupo: o custo e a cota crescem com o número de pessoas na chamada.
 - **Sem registro de erros centralizado** (Sentry etc.): não adicionei dependência nova. Os erros de tela vão ao console do navegador; os do servidor, aos logs da Vercel.
