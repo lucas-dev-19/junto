@@ -1,4 +1,5 @@
-// Cria (ou repara) duas contas de teste já amigas e com conversa aberta: uma em português e uma em espanhol.
+// Cria (ou repara) três contas de teste já amigas entre si e com conversa aberta: português, espanhol e inglês.
+// Com três amigos dá para testar grupos (Contatos → Criar grupo) e chamadas em grupo.
 // Uso: npm run contas:teste        (lê .env.local; usa SÓ o projeto Supabase de TESTE)
 // Pode rodar quantas vezes quiser: se a conta já existe, só ajusta a senha, o idioma e a amizade.
 import { readFileSync, existsSync } from "node:fs";
@@ -8,6 +9,7 @@ const SENHA = "Junto@2026teste";
 const CONTAS = [
   { email: "teste.pt@example.com", username: "teste_pt", display_name: "Lucas (PT)", primary_language: "pt" },
   { email: "teste.es@example.com", username: "teste_es", display_name: "María (ES)", primary_language: "es" },
+  { email: "teste.en@example.com", username: "teste_en", display_name: "John (EN)", primary_language: "en" },
 ];
 
 function lerEnv(caminho = ".env.local") {
@@ -120,18 +122,24 @@ if (!(await projetoNoAr())) {
 }
 console.log(service ? "Modo: chave de serviço (contas já confirmadas)" : "Modo: cadastro normal (precisa de \"Confirm email\" desligado)");
 
-const [a, b] = [await garantirConta(CONTAS[0]), await garantirConta(CONTAS[1])];
+const [a, b, c] = [await garantirConta(CONTAS[0]), await garantirConta(CONTAS[1]), await garantirConta(CONTAS[2])];
 await amizadeEConversa(a, b);
+await amizadeEConversa(a, c);
+await amizadeEConversa(b, c);
 
 console.log(`
-✔ Pronto. Duas contas de teste, já amigas e com conversa aberta:
+✔ Pronto. Três contas de teste, já amigas entre si e com conversa aberta:
 
   Português   e-mail: ${a.email}   senha: ${SENHA}   (${a.display_name})
   Espanhol    e-mail: ${b.email}   senha: ${SENHA}   (${b.display_name})
+  Inglês      e-mail: ${c.email}   senha: ${SENHA}   (${c.display_name})
 
 Como testar a chamada de vídeo com tradução:
   1. npm run dev  e abra http://localhost:3000
   2. Janela normal: entre com a conta em português. Janela anônima: entre com a conta em espanhol.
   3. Numa das janelas abra a conversa e clique em "Vídeo". Na outra, clique em "Atender".
-  4. Use fones. Fale em português: a outra janela ouve em espanhol (e vice-versa).`);
+  4. Use fones. Fale em português: a outra janela ouve em espanhol (e vice-versa).
+
+Como testar um grupo: com a conta em português, vá em Contatos → Criar grupo, marque María e John
+e abra uma terceira janela (outro navegador ou perfil) com a conta em inglês.`);
 process.exit(0);

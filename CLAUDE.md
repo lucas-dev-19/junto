@@ -198,7 +198,7 @@ Na dúvida se algo custa, pergunte antes de fazer.
 | `npm run typecheck` / `npm test` / `npm run build` | verificações obrigatórias |
 | `npm run semana` | mostra o nome da branch da semana |
 | `npm run migrations:verificar` | confere os nomes das migrations |
-| `npm run contas:teste` | cria ou repara duas contas de teste, em português e espanhol, já amigas e com conversa aberta, no Supabase TESTE |
+| `npm run contas:teste` | cria ou repara três contas de teste, em português, espanhol e inglês, já amigas entre si e com conversa aberta, no Supabase TESTE |
 | `npm run testar:gemini` | testa o Gemini real com a chave do `.env.local` |
 | `npm run email:configurar` | assunto e texto dos e-mails do login ("Senha Junto") nos dois Supabase e, se houver `SMTP_*` no `.env.local`, o servidor de envio |
 | `npm run publicar:checar` / `npm run publicar:configurar` | confere os tokens / faz a configuração inicial da publicação |
