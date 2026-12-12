@@ -3,13 +3,14 @@ import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { limitHit } from "@/lib/rate-limit";
 import { BUCKET_FOTOS } from "@/lib/avatar";
 import { BUCKET_FOTOS_CHAT } from "@/lib/fotos-chat";
+import { BUCKET_AUDIOS_CHAT } from "@/lib/audios-chat";
 import { confirmacaoValida } from "@/lib/privacidade";
 import { pedidoDoProprioSite } from "@/lib/seguranca";
 
 /**
  * LGPD, art. 18, VI: a pessoa apaga a própria conta. Apagar o usuário do Auth apaga em cascata o perfil, as mensagens
  * enviadas, as traduções delas, amizades, bloqueios, denúncias feitas, convites, chamadas e pedidos de privacidade.
- * A foto de perfil e as fotos enviadas no chat ficam no Storage e são apagadas aqui antes.
+ * A foto de perfil, as fotos e as mensagens de voz enviadas no chat ficam no Storage e são apagadas aqui antes.
  */
 export async function POST(req: Request) {
   if (!pedidoDoProprioSite(req.headers)) return NextResponse.json({ error: "forbidden" }, { status: 403 });
@@ -33,14 +34,16 @@ export async function POST(req: Request) {
     const { error } = await admin.storage.from(BUCKET_FOTOS).remove(arquivos.map((a) => `${user.id}/${a.name}`));
     if (error) return NextResponse.json({ error: "indisponivel" }, { status: 503 });
   }
-  // Fotos do chat: a pasta da pessoa no bucket privado, em lotes de 1000.
-  for (;;) {
-    const { data: lote, error: e } = await admin.storage.from(BUCKET_FOTOS_CHAT).list(user.id, { limit: 1000 });
-    if (e) return NextResponse.json({ error: "indisponivel" }, { status: 503 });
-    if (!lote?.length) break;
-    const { error } = await admin.storage.from(BUCKET_FOTOS_CHAT).remove(lote.map((a) => `${user.id}/${a.name}`));
-    if (error) return NextResponse.json({ error: "indisponivel" }, { status: 503 });
-    if (lote.length < 1000) break;
+  // Fotos e mensagens de voz do chat: a pasta da pessoa em cada bucket privado, em lotes de 1000.
+  for (const bucket of [BUCKET_FOTOS_CHAT, BUCKET_AUDIOS_CHAT]) {
+    for (;;) {
+      const { data: lote, error: e } = await admin.storage.from(bucket).list(user.id, { limit: 1000 });
+      if (e) return NextResponse.json({ error: "indisponivel" }, { status: 503 });
+      if (!lote?.length) break;
+      const { error } = await admin.storage.from(bucket).remove(lote.map((a) => `${user.id}/${a.name}`));
+      if (error) return NextResponse.json({ error: "indisponivel" }, { status: 503 });
+      if (lote.length < 1000) break;
+    }
   }
   // Contagem do limitador não tem chave estrangeira: apaga à parte.
   await admin.from("rate_limit_hits").delete().eq("user_id", user.id);

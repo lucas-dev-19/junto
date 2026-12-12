@@ -36,7 +36,8 @@ export function politicaDeSeguranca({ nonce, supabaseUrl, desenvolvimento = fals
     ["style-src", "'self'", "'unsafe-inline'"],
     ["img-src", "'self'", "data:", "blob:", ...(supabase ? [supabase] : [])],
     ["font-src", "'self'", "data:"],
-    ["media-src", "'self'", "blob:"],
+    // Mensagens de voz: o áudio toca por link temporário do Storage do Supabase.
+    ["media-src", "'self'", "blob:", ...(supabase ? [supabase] : [])],
     ["connect-src", "'self'", ...(supabase ? [supabase, supabaseWs!] : []), gemini, ...(desenvolvimento ? ["ws:", "wss:"] : [])],
     ["worker-src", "'self'", "blob:"],
     ["manifest-src", "'self'"],

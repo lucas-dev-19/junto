@@ -4,6 +4,7 @@ import { limitHit } from "@/lib/rate-limit";
 import { VERSAO_PRIVACIDADE } from "@/lib/privacidade";
 import { pedidoDoProprioSite } from "@/lib/seguranca";
 import { BUCKET_FOTOS_CHAT } from "@/lib/fotos-chat";
+import { BUCKET_AUDIOS_CHAT } from "@/lib/audios-chat";
 
 /**
  * LGPD, art. 18, II e V: cópia dos dados da pessoa, em JSON (formato aberto, serve para levar a outro serviço).
@@ -39,6 +40,9 @@ export async function GET(req: Request) {
   // Fotos enviadas no chat: links temporários (24 h) para baixar os arquivos.
   const caminhos = (mensagens.data ?? []).map((m) => m.image_path as string | null).filter((p): p is string => !!p);
   const links = caminhos.length ? (await supabase.storage.from(BUCKET_FOTOS_CHAT).createSignedUrls(caminhos, 86_400)).data ?? [] : [];
+  // Mensagens de voz: também por links temporários (24 h).
+  const audios = (mensagens.data ?? []).map((m) => m.audio_path as string | null).filter((p): p is string => !!p);
+  const linksAudio = audios.length ? (await supabase.storage.from(BUCKET_AUDIOS_CHAT).createSignedUrls(audios, 86_400)).data ?? [] : [];
 
   const dados = {
     gerado_em: new Date().toISOString(),
@@ -53,6 +57,7 @@ export async function GET(req: Request) {
     mensagens_enviadas: mensagens.data ?? [],
     reacoes_feitas: reacoes.data ?? [],
     fotos_do_chat: links.map((l) => ({ caminho: l.path, link_para_baixar_24h: l.signedUrl })),
+    mensagens_de_voz: linksAudio.map((l) => ({ caminho: l.path, link_para_baixar_24h: l.signedUrl })),
     chamadas: chamadas.data ?? [],
     participacoes_em_chamadas: participacoes.data ?? [],
     pedidos_de_privacidade: pedidos.data ?? [],

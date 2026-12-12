@@ -737,10 +737,16 @@ describe("mensagens: apagar, editar, fotos e emojis", () => {
     expect(inserirNoCursor("troca isso", "❤️", 6, 10)).toEqual({ texto: "troca ❤️", cursor: 8 });
     expect(EMOJIS.flatMap((g) => g.lista).length).toBeGreaterThan(40);
   });
-  it("LGPD: fotos do chat entram na política, na exportação e na exclusão da conta", async () => {
-    expect(await ler("src/app/privacidade/page.tsx")).toContain("fotos que você manda no chat");
-    expect(await ler("src/app/api/conta/dados/route.ts")).toContain("fotos_do_chat");
-    expect(await ler("src/app/api/conta/excluir/route.ts")).toContain("admin.storage.from(BUCKET_FOTOS_CHAT).list(user.id");
+  it("LGPD: fotos e mensagens de voz do chat entram na política, na exportação e na exclusão da conta", async () => {
+    const politica = await ler("src/app/privacidade/page.tsx");
+    expect(politica).toContain("as fotos e as mensagens de voz que você manda no chat");
+    expect(politica).toContain("o áudio das mensagens de voz");
+    const dados = await ler("src/app/api/conta/dados/route.ts");
+    expect(dados).toContain("fotos_do_chat");
+    expect(dados).toContain("mensagens_de_voz");
+    const excluir = await ler("src/app/api/conta/excluir/route.ts");
+    expect(excluir).toContain("for (const bucket of [BUCKET_FOTOS_CHAT, BUCKET_AUDIOS_CHAT])");
+    expect(excluir).toContain("admin.storage.from(bucket).list(user.id");
   });
   it("mensagem apagada ou só com foto não vai para o tradutor", async () => {
     expect(await ler("src/app/api/translate/route.ts")).toContain("if (msg.deleted_at || !msg.original_text.trim()) return NextResponse.json({ results: [] });");
@@ -834,5 +840,41 @@ describe("notificações: texto e chaves", () => {
     expect(paraBase64Url("ab+/cd==")).toBe("ab-_cd");
     const bytes = Buffer.from([0, 255, 250, 1, 2, 3, 4]);
     expect(Buffer.from(deBase64Url(bytes.toString("base64url"))).equals(bytes)).toBe(true);
+  });
+});
+
+import { duracaoCurta, escolherFormato, novoCaminhoAudio } from "@/lib/audios-chat";
+import { lerTranscricao, tipoDoAudio } from "@/lib/translation/gemini-audio";
+describe("mensagens de voz", () => {
+  it("escolhe o formato que o navegador grava, na ordem de preferência", () => {
+    expect(escolherFormato((m) => m.startsWith("audio/webm"))?.ext).toBe("webm");
+    expect(escolherFormato((m) => m === "audio/mp4")).toEqual({ mime: "audio/mp4", tipo: "audio/mp4", ext: "m4a" });
+    expect(escolherFormato((m) => m.startsWith("audio/ogg"))?.tipo).toBe("audio/ogg");
+    expect(escolherFormato(() => false)).toBeNull();
+  });
+  it("caminho novo na pasta de quem enviou, no formato que o banco aceita", () => {
+    const c = novoCaminhoAudio("00000000-0000-0000-0000-00000000000a", "m4a");
+    expect(c).toMatch(/^00000000-0000-0000-0000-00000000000a\/[a-z0-9]{24}\.m4a$/);
+    expect(novoCaminhoAudio("u", "webm")).not.toBe(novoCaminhoAudio("u", "webm"));
+  });
+  it("duração curta", () => {
+    expect(duracaoCurta(0)).toBe("0:00");
+    expect(duracaoCurta(7.4)).toBe("0:07");
+    expect(duracaoCurta(90)).toBe("1:30");
+    expect(duracaoCurta(120)).toBe("2:00");
+  });
+  it("tipo do áudio pela extensão; outra extensão não é aceita", () => {
+    expect(tipoDoAudio("u/a.webm")).toBe("audio/webm");
+    expect(tipoDoAudio("u/a.m4a")).toBe("audio/mp4");
+    expect(tipoDoAudio("u/a.ogg")).toBe("audio/ogg");
+    expect(tipoDoAudio("u/a.mp3")).toBeNull();
+  });
+  it("lerTranscricao não confia na resposta: idioma só da lista, texto curto, JSON quebrado vira vazio", () => {
+    expect(lerTranscricao('{"texto":"  Hola,   ¿qué tal? ","idioma":"es"}', "pt")).toEqual({ texto: "Hola, ¿qué tal?", idioma: "es" });
+    expect(lerTranscricao('{"texto":"Ciao","idioma":"outro"}', "pt")).toEqual({ texto: "Ciao", idioma: "pt" });
+    expect(lerTranscricao('{"texto":"x","idioma":"<script>"}', "en").idioma).toBe("en");
+    expect(lerTranscricao("não é json", "pt")).toEqual({ texto: "", idioma: "pt" });
+    expect(lerTranscricao(JSON.stringify({ texto: "a".repeat(5000), idioma: "pt" }), "pt").texto).toHaveLength(4000);
+    expect(lerTranscricao('{"texto":42}', "de")).toEqual({ texto: "", idioma: "de" });
   });
 });

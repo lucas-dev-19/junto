@@ -14,6 +14,7 @@ import { Icone } from "./Icone";
 import { problemaDaFoto } from "@/lib/avatar";
 import { BUCKET_FOTOS_CHAT, EMOJIS, inserirNoCursor, novoCaminhoFotoChat, reduzirFotoChat } from "@/lib/fotos-chat";
 import { notificar } from "@/lib/push-cliente";
+import { BUCKET_AUDIOS_CHAT, BYTES_MAX_AUDIO, duracaoCurta, gravar, novoCaminhoAudio, podeGravar, SEGUNDOS_MAX_AUDIO, type Gravacao, type Gravador } from "@/lib/audios-chat";
 
 /** Motivos de denúncia (os valores são os aceitos pelo banco). */
 const MOTIVOS = [
@@ -26,7 +27,7 @@ const MOTIVOS = [
 
 type Local = Message & { _status?: "sending" | "failed" };
 
-/** Tem texto para mostrar e traduzir? (apagada ou só foto: não) */
+/** Tem texto para mostrar e traduzir? (apagada, só foto ou voz ainda sem transcrição: não) */
 const temTexto = (m: Message) => !m.deleted_at && m.original_text.trim() !== "";
 
 export function ChatView({ conversationId, meId, myLanguage, other }: { conversationId: string; meId: string; myLanguage: string; other: Profile }) {
@@ -43,6 +44,13 @@ export function ChatView({ conversationId, meId, myLanguage, other }: { conversa
   const [menuDe, setMenuDe] = useState<string | null>(null);
   const [emojis, setEmojis] = useState(false);
   const [enviandoFoto, setEnviandoFoto] = useState(false);
+  const [gravando, setGravando] = useState<{ gravador: Gravador; segundos: number } | null>(null);
+  const [enviandoAudio, setEnviandoAudio] = useState(false);
+  const [podeAudio, setPodeAudio] = useState(false);
+  const transcricoesPedidas = useRef(new Set<string>());
+  const gravadorAtual = useRef<Gravador | null>(null);
+  // Saiu da conversa gravando: descarta a gravação e solta o microfone.
+  useEffect(() => () => { gravadorAtual.current?.cancelar(); }, []);
   const [urls, setUrls] = useState<Record<string, string>>({});
   /** Reações: mensagem → pessoa → emoji (vazio = tirou). */
   const [reacoes, setReacoes] = useState<Record<string, Record<string, string | null>>>({});
@@ -78,13 +86,13 @@ export function ChatView({ conversationId, meId, myLanguage, other }: { conversa
 
   /**
    * Notificação para quem recebe, já com a tradução no idioma dela: espera a tradução terminar, mas no máximo 4 s
-   * (o aviso não pode atrasar por causa do tradutor).
+   * (8 s na mensagem de voz, que ainda é transcrita): o aviso não pode atrasar por causa do tradutor.
    */
-  const avisarQuemRecebe = useCallback((id: string, traduzindo: Promise<unknown>) => {
+  const avisarQuemRecebe = useCallback((id: string, traduzindo: Promise<unknown>, maximo = 4000) => {
     let feito = false;
     const ir = () => { if (!feito) { feito = true; notificar({ tipo: "mensagem", id }); } };
     void traduzindo.finally(ir);
-    setTimeout(ir, 4000);
+    setTimeout(ir, maximo);
   }, []);
 
   const requestTranslation = useCallback(async (id: string) => {
@@ -227,16 +235,50 @@ export function ChatView({ conversationId, meId, myLanguage, other }: { conversa
 
   useEffect(() => { bottom.current?.scrollIntoView({ block: "end" }); }, [msgs.length]);
 
-  // Fotos: o bucket é privado; cada foto ganha um link temporário (1 h), pedido em lote.
+  // Fotos e áudios: os buckets são privados; cada arquivo ganha um link temporário (1 h), pedido em lote.
   useEffect(() => {
-    const faltam = [...new Set(msgs.map((m) => m.image_path).filter((p): p is string => !!p && !urlsPedidas.current.has(p)))];
-    if (!faltam.length) return;
-    faltam.forEach((p) => urlsPedidas.current.add(p));
-    void supabase.storage.from(BUCKET_FOTOS_CHAT).createSignedUrls(faltam, 3600).then(({ data }) => {
-      const novas = (data ?? []).filter((d) => d.path && d.signedUrl).map((d) => [d.path as string, d.signedUrl as string] as const);
-      if (novas.length && alive.current) setUrls((u) => ({ ...u, ...Object.fromEntries(novas) }));
-    });
+    for (const [bucket, campo] of [[BUCKET_FOTOS_CHAT, "image_path"], [BUCKET_AUDIOS_CHAT, "audio_path"]] as const) {
+      const faltam = [...new Set(msgs.map((m) => m[campo]).filter((p): p is string => !!p && !urlsPedidas.current.has(p)))];
+      if (!faltam.length) continue;
+      faltam.forEach((p) => urlsPedidas.current.add(p));
+      void supabase.storage.from(bucket).createSignedUrls(faltam, 3600).then(({ data }) => {
+        const novas = (data ?? []).filter((d) => d.path && d.signedUrl).map((d) => [d.path as string, d.signedUrl as string] as const);
+        if (novas.length && alive.current) setUrls((u) => ({ ...u, ...Object.fromEntries(novas) }));
+      });
+    }
   }, [msgs, supabase]);
+
+  // Gravar áudio: só onde o navegador sabe (MediaRecorder).
+  useEffect(() => { setPodeAudio(podeGravar()); }, []);
+  useEffect(() => {
+    if (!gravando) return;
+    const t = setInterval(() => setGravando((g) => (g ? { ...g, segundos: (Date.now() - g.gravador.inicio) / 1000 } : g)), 250);
+    return () => clearInterval(t);
+  }, [gravando?.gravador]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** Pede a transcrição da mensagem de voz (o servidor grava o texto) e, com o texto, a tradução. */
+  const transcrever = useCallback(async (id: string) => {
+    transcricoesPedidas.current.add(id);
+    try {
+      const r = await fetch("/api/audio/transcrever", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message_id: id }) });
+      const j = (await r.json().catch(() => null)) as { texto?: string; idioma?: string; reason?: string } | null;
+      if (!r.ok) { if (j?.reason) setErr(translationErrorMessage(j.reason)); return; }
+      if (j?.texto) {
+        setMsgs((c) => c.map((x) => (x.id === id && !x.original_text ? { ...x, original_text: j.texto!, original_language: j.idioma ?? x.original_language } : x)));
+        await requestTranslation(id);
+      }
+    } catch { /* sem rede: quem abrir a conversa depois pede de novo */ }
+  }, [requestTranslation]);
+
+  // Voz ainda sem transcrição (quem enviou pode ter fechado a página): quem está com a conversa aberta pede, uma vez.
+  useEffect(() => {
+    for (const m of msgs) {
+      if (!m.audio_path || m.deleted_at || m.original_text.trim() || m.id.startsWith("tmp-") || transcricoesPedidas.current.has(m.id)) continue;
+      transcricoesPedidas.current.add(m.id);
+      const espera = Math.max(0, 15_000 - (Date.now() - Date.parse(m.created_at)));
+      setTimeout(() => { if (alive.current) void transcrever(m.id); }, espera);
+    }
+  }, [msgs, transcrever]);
 
   /** Texto que aparece na tela para a mensagem: a tradução (se houver e não pediram o original) ou o original. */
   function textoVisivel(m: Message): { texto: string; idioma: string } {
@@ -281,7 +323,7 @@ export function ChatView({ conversationId, meId, myLanguage, other }: { conversa
   async function salvarEdicao() {
     const m = editando; if (!m) return;
     const novo = text.trim();
-    if (!novo && !m.image_path) return setErr("A mensagem não pode ficar vazia. Para tirar, use Apagar.");
+    if (!novo && !m.image_path && !m.audio_path) return setErr("A mensagem não pode ficar vazia. Para tirar, use Apagar.");
     if (novo.length > 4000) return setErr("Mensagem muito longa");
     setEditando(null); setText("");
     if (novo === m.original_text) return;
@@ -297,10 +339,11 @@ export function ChatView({ conversationId, meId, myLanguage, other }: { conversa
     setMenuDe(null);
     if (!confirm("Apagar esta mensagem para todos?")) return;
     const antes = msgs.find((x) => x.id === m.id);
-    setMsgs((c) => c.map((x) => (x.id === m.id ? { ...x, original_text: "", image_path: null, deleted_at: new Date().toISOString() } : x)));
+    setMsgs((c) => c.map((x) => (x.id === m.id ? { ...x, original_text: "", image_path: null, audio_path: null, audio_segundos: null, deleted_at: new Date().toISOString() } : x)));
     const { error } = await supabase.from("messages").update({ deleted_at: new Date().toISOString() }).eq("id", m.id);
     if (error) { if (antes) setMsgs((c) => c.map((x) => (x.id === m.id ? antes : x))); return setErr("Não foi possível apagar a mensagem. Tente de novo."); }
     if (m.image_path) await supabase.storage.from(BUCKET_FOTOS_CHAT).remove([m.image_path]);
+    if (m.audio_path) await supabase.storage.from(BUCKET_AUDIOS_CHAT).remove([m.audio_path]);
     if (editando?.id === m.id) cancelarEdicao();
     if (respondendo?.id === m.id) setRespondendo(null);
   }
@@ -328,6 +371,47 @@ export function ChatView({ conversationId, meId, myLanguage, other }: { conversa
       avisarQuemRecebe(data.id, legenda ? requestTranslation(data.id) : Promise.resolve());
     } finally {
       setEnviandoFoto(false);
+    }
+  }
+
+  async function comecarGravacao() {
+    setErr(null); setEmojis(false);
+    try {
+      // Chegou ao limite de 2 minutos: envia sozinho.
+      const g = await gravar(() => { void pararGravacao(true); });
+      gravadorAtual.current = g;
+      setGravando({ gravador: g, segundos: 0 });
+    } catch {
+      setErr("Não foi possível usar o microfone. Toque no cadeado ao lado do endereço do site e permita o Microfone.");
+    }
+  }
+  async function pararGravacao(enviar: boolean) {
+    const g = gravadorAtual.current;
+    gravadorAtual.current = null;
+    setGravando(null);
+    if (!g) return;
+    if (!enviar) { g.cancelar(); return; }
+    const gravacao = await g.parar();
+    if (gravacao) await enviarAudio(gravacao);
+  }
+  async function enviarAudio({ blob, segundos, formato }: Gravacao) {
+    if (blob.size > BYTES_MAX_AUDIO) return setErr("O áudio ficou grande demais. Grave uma mensagem mais curta.");
+    setEnviandoAudio(true);
+    const resposta = respondendo?.id ?? null;
+    try {
+      const caminho = novoCaminhoAudio(meId, formato.ext);
+      const up = await supabase.storage.from(BUCKET_AUDIOS_CHAT).upload(caminho, blob, { contentType: formato.tipo });
+      if (up.error) return setErr("Não foi possível enviar o áudio. Confira a internet e tente de novo.");
+      const { data, error } = await supabase.from("messages").insert({ conversation_id: conversationId, sender_id: meId, original_text: "", original_language: myLanguage, audio_path: caminho, audio_segundos: segundos, reply_to: resposta }).select().single();
+      if (error || !data) {
+        await supabase.storage.from(BUCKET_AUDIOS_CHAT).remove([caminho]);
+        return setErr(error?.message?.includes("rate_limited") ? "Você está enviando mensagens rápido demais. Aguarde alguns segundos." : "Não foi possível enviar o áudio. Tente de novo.");
+      }
+      setRespondendo(null);
+      setMsgs((c) => (c.some((m) => m.id === data.id) ? c : [...c, data as Message]));
+      avisarQuemRecebe(data.id, transcrever(data.id), 8000);
+    } finally {
+      setEnviandoAudio(false);
     }
   }
 
@@ -433,7 +517,7 @@ export function ChatView({ conversationId, meId, myLanguage, other }: { conversa
                   </div>
                   <button type="button" onClick={() => responder(m)} className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left hover:bg-fundo"><Icone nome="reply" className="h-4 w-4" />Responder</button>
                   {texto && podeOuvir && <button type="button" onClick={() => ouvir(m.id, visivel.texto, visivel.idioma)} className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left hover:bg-fundo"><Icone nome="volume" className="h-4 w-4" />{falando === m.id ? "Parar de ouvir" : "Ouvir em voz alta"}</button>}
-                  {mine && <button type="button" onClick={() => comecarEdicao(m)} className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left hover:bg-fundo"><Icone nome="edit" className="h-4 w-4" />Editar</button>}
+                  {mine && (!m.audio_path || texto) && <button type="button" onClick={() => comecarEdicao(m)} className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left hover:bg-fundo"><Icone nome="edit" className="h-4 w-4" />{m.audio_path ? "Corrigir transcrição" : "Editar"}</button>}
                   {mine && <button type="button" onClick={() => apagar(m)} className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-perigo hover:bg-fundo"><Icone nome="trash" className="h-4 w-4" />Apagar</button>}
                 </div>
               )}
@@ -455,6 +539,16 @@ export function ChatView({ conversationId, meId, myLanguage, other }: { conversa
                     {m.image_path && (url
                       ? <a href={url} target="_blank" rel="noreferrer" className="-mx-2 -mt-1 mb-1 block"><img src={url} alt={`Foto enviada por ${mine ? "você" : other.display_name}`} loading="lazy" className="max-h-80 w-full rounded-2xl object-cover" /></a>
                       : <div className="-mx-2 -mt-1 mb-1 flex h-40 w-56 items-center justify-center rounded-2xl bg-black/10 text-sm opacity-70">Carregando foto…</div>)}
+                    {m.audio_path && (
+                      <div className="mb-1 flex items-center gap-2">
+                        <Icone nome="mic" className="h-4 w-4 shrink-0 opacity-80" />
+                        {urls[m.audio_path]
+                          ? <audio controls preload="none" src={urls[m.audio_path]} aria-label={`Mensagem de voz de ${mine ? "você" : other.display_name}, ${duracaoCurta(m.audio_segundos ?? 0)}`} className="h-10 w-56 max-w-full" />
+                          : <span className="text-sm opacity-70">Carregando áudio…</span>}
+                        <span className="text-xs opacity-80">{duracaoCurta(m.audio_segundos ?? 0)}</span>
+                      </div>
+                    )}
+                    {m.audio_path && !texto && <p className="text-xs italic opacity-70">Transcrevendo…</p>}
                     {/* A mensagem nunca some: enquanto traduz (ou se a tradução falhar), o original aparece. */}
                     {texto && (body !== null ? <p className="whitespace-pre-wrap break-words">{body}</p>
                       : <p className="whitespace-pre-wrap break-words opacity-80">{m.original_text}</p>)}
@@ -467,6 +561,10 @@ export function ChatView({ conversationId, meId, myLanguage, other }: { conversa
                     {needs && t?.status === "ok" && !orig && <span className="flex items-center gap-1"><Icone nome="globe" className="h-3 w-3" />Traduzido do {languageName(m.original_language)}</span>}
                     {needs && t?.status === "ok" && <button className="font-bold underline" onClick={() => setShowOrig((s) => { const n = new Set(s); n.has(m.id) ? n.delete(m.id) : n.add(m.id); return n; })}>{orig ? "Ver tradução" : "Ver original"}</button>}
                     {needs && t?.status === "failed" && <button className="font-bold underline" onClick={() => requestTranslation(m.id)}>Tentar de novo</button>}
+                    {/* Voz de quem fala outro idioma: ouvir a tradução na voz do próprio aparelho. */}
+                    {m.audio_path && needs && t?.status === "ok" && !orig && podeOuvir && falando !== m.id && (
+                      <button className="flex items-center gap-1 font-bold underline" onClick={() => ouvir(m.id, visivel.texto, visivel.idioma)}><Icone nome="volume" className="h-3 w-3" />Ouvir em {languageName(myLanguage)}</button>
+                    )}
                     {falando === m.id && <button className="flex items-center gap-1 font-bold underline" onClick={() => ouvir(m.id, visivel.texto, visivel.idioma)}><Icone nome="volume" className="h-3 w-3" />Parar</button>}
                     {mine && m._status === "failed" && <button className="font-bold underline" onClick={(e) => send(e, m)}>Reenviar</button>}
                   </p>
@@ -517,19 +615,33 @@ export function ChatView({ conversationId, meId, myLanguage, other }: { conversa
           ))}
         </div>
       )}
-      <form onSubmit={(e) => send(e)} className="flex items-center gap-1.5 border-t border-marca/10 bg-cartao p-3" style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}>
+      {gravando && (
+        <div role="group" aria-label="Gravando mensagem de voz" className="flex items-center gap-2 border-t border-marca/10 bg-cartao p-3" style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}>
+          <span className="pulso h-3 w-3 shrink-0 rounded-full bg-perigo" aria-hidden />
+          <span className="min-w-0 flex-1 text-sm font-bold" aria-live="off">
+            Gravando {duracaoCurta(gravando.segundos)} <span className="font-normal text-tinta-suave">de {duracaoCurta(SEGUNDOS_MAX_AUDIO)} · fale em {languageName(myLanguage)}</span>
+          </span>
+          <Button type="button" variant="soft" onClick={() => void pararGravacao(false)}>Cancelar</Button>
+          <Button type="button" onClick={() => void pararGravacao(true)} aria-label="Enviar áudio" className="flex items-center gap-1.5 px-4"><Icone nome="send" className="h-[18px] w-[18px]" /><span className="hidden sm:inline">Enviar</span></Button>
+        </div>
+      )}
+      <form onSubmit={(e) => send(e)} className={`${gravando ? "hidden" : "flex"} items-center gap-1.5 border-t border-marca/10 bg-cartao p-3`} style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}>
         <button type="button" onClick={() => setEmojis((v) => !v)} aria-label="Emojis" aria-pressed={emojis} title="Emojis"
           className={`rounded-full p-2 ${emojis ? "bg-marca-clara text-realce" : "text-tinta-suave hover:bg-fundo"}`}><Icone nome="smile" className="h-6 w-6" /></button>
         {!editando && (
           <button type="button" onClick={() => arquivo.current?.click()} disabled={enviandoFoto} aria-label="Enviar foto" title="Enviar foto (o texto escrito vira legenda)"
             className="rounded-full p-2 text-tinta-suave hover:bg-fundo disabled:opacity-40"><Icone nome="image" className="h-6 w-6" /></button>
         )}
+        {!editando && podeAudio && (
+          <button type="button" onClick={() => void comecarGravacao()} disabled={enviandoAudio} aria-label="Gravar mensagem de voz" title="Mensagem de voz (até 2 minutos), transcrita e traduzida"
+            className="rounded-full p-2 text-tinta-suave hover:bg-fundo disabled:opacity-40"><Icone nome="mic" className="h-6 w-6" /></button>
+        )}
         <input ref={arquivo} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void enviarFoto(f); }} />
         <input ref={campo} aria-label="Mensagem" value={text} onChange={(e) => aoDigitar(e.target.value)} maxLength={4000}
-          placeholder={enviandoFoto ? "Enviando foto…" : editando ? "Texto da mensagem" : `Escreva em ${languageName(myLanguage)}`}
+          placeholder={enviandoFoto ? "Enviando foto…" : enviandoAudio ? "Enviando áudio…" : editando ? "Texto da mensagem" : `Escreva em ${languageName(myLanguage)}`}
           onKeyDown={(e) => { if (e.key === "Escape") { if (editando) cancelarEdicao(); else setRespondendo(null); } }}
           className="min-w-0 flex-1 rounded-full bg-fundo px-4 py-3 outline-none focus:ring-2 focus:ring-marca/40" />
-        <Button type="submit" disabled={editando ? !text.trim() && !editando.image_path : !text.trim()} aria-label={editando ? "Salvar edição" : "Enviar"} className="flex items-center gap-1.5 px-4">
+        <Button type="submit" disabled={editando ? !text.trim() && !editando.image_path && !editando.audio_path : !text.trim()} aria-label={editando ? "Salvar edição" : "Enviar"} className="flex items-center gap-1.5 px-4">
           <Icone nome={editando ? "check" : "send"} className="h-[18px] w-[18px]" /><span className="hidden sm:inline">{editando ? "Salvar" : "Enviar"}</span>
         </Button>
       </form>

@@ -9,6 +9,8 @@ export type Message = {
   /** Apagada para todos: texto e foto somem (0012). */ deleted_at?: string | null;
   /** Foto no bucket privado "fotos-chat" (0012). */ image_path?: string | null;
   /** Mensagem respondida, da mesma conversa (0015). */ reply_to?: string | null;
+  /** Mensagem de voz no bucket privado "audios-chat" e a duração; o texto é a transcrição (0017). */ audio_path?: string | null;
+  audio_segundos?: number | null;
 };
 /** Reação com emoji: uma por pessoa em cada mensagem; emoji vazio = reação tirada (0015). */
 export type Reaction = { message_id: string; user_id: string; conversation_id: string; emoji: string | null };
