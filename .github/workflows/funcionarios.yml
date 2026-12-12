@@ -25,6 +25,10 @@ concurrency:
   group: funcionarios
   cancel-in-progress: false
 
+env:
+  # Conexão com o banco sempre criptografada (o psql recusa conexão sem SSL).
+  PGSSLMODE: require
+
 jobs:
   pegar:
     name: 1. Pegar a próxima alteração
