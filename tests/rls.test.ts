@@ -672,3 +672,87 @@ describe("segurança (0013)", () => {
     await db.exec(readFileSync(join(__dirname, "../supabase/migrations/0013.sql"), "utf8"));
   });
 });
+
+/** Reaplica migrations em ordem: blocos anteriores reaplicam migrations antigas (no banco real a ordem é sempre crescente). */
+async function reaplicar(...nums: string[]) {
+  for (const n of nums) await db.exec(readFileSync(join(__dirname, `../supabase/migrations/${n}.sql`), "utf8"));
+}
+
+describe("conversa: respostas, reações e canal (0015)", () => {
+  const HUGO = "00000000-0000-0000-0000-000000001501";
+  const IARA = "00000000-0000-0000-0000-000000001502";
+  const JOAO = "00000000-0000-0000-0000-000000001503";
+  let conv = "", outra = "", msg = "";
+  type Linhas<T> = { rows: T[] };
+  const q = async <T,>(u: string, sql: string) => ((await as(u, () => db.query<T>(sql))) as Linhas<T>).rows;
+
+  it("prepara dois amigos com conversa e um estranho com outra conversa", async () => {
+    await reaplicar("0013", "0014", "0015");
+    await db.exec(`insert into auth.users (id, email, raw_user_meta_data) values
+      ('${HUGO}', 'hugo@x.com', '{"username":"hugo","display_name":"Hugo","primary_language":"pt"}'),
+      ('${IARA}', 'iara@x.com', '{"username":"iara","display_name":"Iara","primary_language":"es"}'),
+      ('${JOAO}', 'joao@x.com', '{"username":"joao","display_name":"João","primary_language":"en"}');
+      insert into friendships (requester_id, addressee_id, status) values ('${HUGO}', '${IARA}', 'accepted'), ('${JOAO}', '${HUGO}', 'accepted');`);
+    conv = (await q<{ start_conversation: string }>(HUGO, `select start_conversation('${IARA}')`))[0].start_conversation;
+    outra = (await q<{ start_conversation: string }>(JOAO, `select start_conversation('${HUGO}')`))[0].start_conversation;
+    msg = (await q<{ id: string }>(HUGO, `insert into messages (conversation_id, sender_id, original_text, original_language) values ('${conv}','${HUGO}','Vamos amanhã?','pt') returning id`))[0].id;
+  });
+
+  it("responder: só a uma mensagem da mesma conversa, e a resposta não muda depois", async () => {
+    const r = (await q<{ id: string }>(IARA, `insert into messages (conversation_id, sender_id, original_text, original_language, reply_to) values ('${conv}','${IARA}','¡Sí!','es','${msg}') returning id`))[0].id;
+    await expect(as(JOAO, () => db.query(`insert into messages (conversation_id, sender_id, original_text, original_language, reply_to) values ('${outra}','${JOAO}','hi','en','${msg}')`))).rejects.toThrow(/resposta_invalida/);
+    await expect(as(IARA, () => db.query(`update messages set reply_to = null where id = '${r}'`))).rejects.toThrow(/coluna_bloqueada/);
+  });
+
+  it("reações: uma por pessoa, da lista; a conversa vem da mensagem; estranho não vê nem reage", async () => {
+    await q(IARA, `insert into message_reactions (message_id, user_id, conversation_id, emoji) values ('${msg}','${IARA}','${outra}','👍')
+      on conflict (message_id, user_id) do update set emoji = excluded.emoji`);
+    expect((await q<{ conversation_id: string }>(HUGO, `select conversation_id from message_reactions`))[0].conversation_id).toBe(conv);
+    await q(IARA, `insert into message_reactions (message_id, user_id, conversation_id, emoji) values ('${msg}','${IARA}','${conv}','❤️')
+      on conflict (message_id, user_id) do update set emoji = excluded.emoji`);
+    expect((await q<{ emoji: string }>(HUGO, `select emoji from message_reactions`)).map((r) => r.emoji)).toEqual(["❤️"]);
+    await expect(as(HUGO, () => db.query(`insert into message_reactions (message_id, user_id, conversation_id, emoji) values ('${msg}','${HUGO}','${conv}','🔥')`))).rejects.toThrow();
+    await expect(as(HUGO, () => db.query(`insert into message_reactions (message_id, user_id, conversation_id, emoji) values ('${msg}','${IARA}','${conv}','👍')`))).rejects.toThrow();
+    await expect(as(JOAO, () => db.query(`insert into message_reactions (message_id, user_id, conversation_id, emoji) values ('${msg}','${JOAO}','${outra}','👍')`))).rejects.toThrow();
+    expect(await q(JOAO, `select * from message_reactions`)).toHaveLength(0);
+    // Hugo não mexe na reação da Iara.
+    expect(await q(HUGO, `update message_reactions set emoji = '😢' where user_id = '${IARA}' returning emoji`)).toHaveLength(0);
+  });
+
+  it("mensagem apagada perde as reações e não recebe novas", async () => {
+    await q(HUGO, `update messages set deleted_at = now() where id = '${msg}'`);
+    expect((await q<{ emoji: string | null }>(IARA, `select emoji from message_reactions where message_id = '${msg}'`))[0].emoji).toBeNull();
+    await expect(as(IARA, () => db.query(`update message_reactions set emoji = '😂' where message_id = '${msg}'`))).rejects.toThrow(/mensagem_apagada/);
+  });
+
+  it("visto: a hora da leitura é a do servidor, não a do navegador", async () => {
+    await q(IARA, `update conversation_members set last_read_at = '2999-01-01' where conversation_id = '${conv}' and user_id = '${IARA}'`);
+    const r = (await q<{ futuro: boolean }>(HUGO, `select last_read_at > now() + interval '1 minute' futuro from conversation_members where conversation_id = '${conv}' and user_id = '${IARA}'`))[0];
+    expect(r.futuro).toBe(false);
+  });
+
+  it("canal da conversa (digitando): só membros; tópico estranho é recusado sem erro", async () => {
+    const pode = async (u: string, t: string) => (await q<{ ok: boolean }>(u, `select public.pode_usar_canal_da_conversa('${t}') ok`))[0].ok;
+    expect(await pode(IARA, `conversa:${conv}`)).toBe(true);
+    expect(await pode(JOAO, `conversa:${conv}`)).toBe(false);
+    expect(await pode(IARA, "conversa:nao-e-uuid")).toBe(false);
+    expect(await pode(IARA, `call:${conv}`)).toBe(false);
+  });
+
+  it("limitador aceita os baldes novos (notificar e áudio)", async () => {
+    const r = (await q<{ r: { ok: boolean } }>(HUGO, `select rate_limit_hit('notificar', 5, 60) r`))[0].r;
+    expect(r.ok).toBe(true);
+    expect((await q<{ r: { ok: boolean } }>(HUGO, `select rate_limit_hit('audio-dia', 5, 86400) r`))[0].r.ok).toBe(true);
+  });
+
+  it("funções novas fechadas: nada para visitante, gatilhos nem para quem está logado", async () => {
+    const abertas = await db.query<{ f: string }>(`select p.oid::regprocedure::text f from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = 'public' and (has_function_privilege('anon', p.oid, 'execute')
+        or (pg_get_function_result(p.oid) = 'trigger' and has_function_privilege('authenticated', p.oid, 'execute')))`);
+    expect(abertas.rows.map((r) => r.f)).toEqual([]);
+  });
+
+  it("a migration 0015 pode ser aplicada de novo sem erro", async () => {
+    await reaplicar("0015");
+  });
+});

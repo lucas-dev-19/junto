@@ -27,6 +27,8 @@ const ICONES = {
   edit: <><path d="M4 20h4L19 9l-4-4L4 16z" /><path d="M13.5 6.5l4 4" /></>,
   trash: <><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></>,
   close: <path d="M6 6l12 12M18 6L6 18" />,
+  reply: <path d="M9 7l-5 5 5 5M4 12h10a6 6 0 0 1 6 6v1" />,
+  volume: <><path d="M4 9h4l5-4v14l-5-4H4z" /><path d="M16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11" /></>,
 } as const;
 export type NomeIcone = keyof typeof ICONES;
 
