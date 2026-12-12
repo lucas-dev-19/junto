@@ -485,6 +485,7 @@ export function ChatView({ conversationId, meId, myLanguage, membros, grupo }: {
     const r = await fetch("/api/grupos/sair", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ conversation_id: conversationId }) }).catch(() => null);
     const j = (await r?.json().catch(() => null)) as { error?: string } | null;
     if (!r?.ok) return setErr(erroDoGrupo(j?.error));
+    window.dispatchEvent(new Event("junto:conversas"));
     router.push("/");
     router.refresh();
   }
@@ -518,7 +519,8 @@ export function ChatView({ conversationId, meId, myLanguage, membros, grupo }: {
         </div>
         <Button variant="soft" onClick={() => startCall(false)} aria-label="Ligar (voz)" title="Chamada de voz com tradução" className="flex items-center gap-1.5 px-3.5 sm:px-5"><Icone nome="phone" className="h-[18px] w-[18px]" /><span className="hidden sm:inline">Ligar</span></Button>
         <Button variant="primary" onClick={() => startCall(true)} aria-label="Chamada de vídeo" title="Chamada de vídeo com tradução" className="flex items-center gap-1.5 px-3.5 sm:px-5"><Icone nome="cam" className="h-[18px] w-[18px]" /><span className="hidden sm:inline">Vídeo</span></Button>
-        <details className="relative">
+        {/* Escolher um item fecha o menu (o <details> ficaria aberto por trás da janela que abre). */}
+        <details className="relative" onClick={(e) => { if ((e.target as HTMLElement).closest("button")) e.currentTarget.open = false; }}>
           <summary className="flex cursor-pointer list-none items-center rounded-full p-2 text-tinta-suave hover:bg-fundo" aria-label="Mais opções" title="Mais opções"><Icone nome="more" className="h-6 w-6" /></summary>
           <div className="absolute right-0 z-10 mt-1 w-48 rounded-2xl bg-cartao p-1 text-sm font-semibold shadow-lg ring-1 ring-marca/10">
             {grupo ? (<>

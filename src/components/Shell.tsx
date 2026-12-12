@@ -71,6 +71,12 @@ export function Shell({ me, children }: { me: Profile; children: React.ReactNode
   const loadTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const scheduleLoad = useCallback(() => { clearTimeout(loadTimer.current); loadTimer.current = setTimeout(load, 400); }, [load]);
 
+  // Saiu de um grupo: o Realtime não filtra exclusões, então quem saiu avisa a lista para recarregar.
+  useEffect(() => {
+    window.addEventListener("junto:conversas", scheduleLoad);
+    return () => window.removeEventListener("junto:conversas", scheduleLoad);
+  }, [scheduleLoad]);
+
   useEffect(() => {
     void load();
     // Rede de segurança: se algum evento do Realtime se perder, a lista se corrige sozinha em até 60 s (aba visível).
