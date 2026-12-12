@@ -35,3 +35,11 @@ export function quantosViram(leituras: Record<string, string>, criadaEm: string,
 export function digitandoAgora(avisos: Record<string, number>, agora = Date.now()): string[] {
   return Object.entries(avisos).filter(([, t]) => agora - t < DIGITANDO_MS).map(([u]) => u);
 }
+
+/** Texto da mensagem no idioma de quem recebe: a tradução pronta, ou o original (mesmo idioma ou tradução ainda não feita). */
+export function textoNoIdioma(original: string, idiomaOriginal: string, idioma: string | null | undefined,
+  traducoes: { target_language: string; translated_text: string | null; status: string }[]): string {
+  if (!idioma || idioma === idiomaOriginal) return original;
+  const t = traducoes.find((x) => x.target_language === idioma && x.status === "ok" && x.translated_text);
+  return t?.translated_text ?? original;
+}

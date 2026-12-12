@@ -29,6 +29,8 @@ const ICONES = {
   close: <path d="M6 6l12 12M18 6L6 18" />,
   reply: <path d="M9 7l-5 5 5 5M4 12h10a6 6 0 0 1 6 6v1" />,
   volume: <><path d="M4 9h4l5-4v14l-5-4H4z" /><path d="M16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11" /></>,
+  sino: <><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z" /><path d="M10 20a2 2 0 0 0 4 0" /></>,
+  instalar: <><rect x="6" y="2" width="12" height="20" rx="2.5" /><path d="M12 7v7M9 11l3 3 3-3M10 18h4" /></>,
 } as const;
 export type NomeIcone = keyof typeof ICONES;
 

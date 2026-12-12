@@ -756,3 +756,90 @@ describe("conversa: respostas, reações e canal (0015)", () => {
     await reaplicar("0015");
   });
 });
+
+describe("notificações: inscrições de push (0016)", () => {
+  const LIA = "00000000-0000-0000-0000-000000001601";
+  const MAX = "00000000-0000-0000-0000-000000001602";
+  type Linhas<T> = { rows: T[] };
+  const q = async <T,>(u: string, sql: string) => ((await as(u, () => db.query<T>(sql))) as Linhas<T>).rows;
+  const P256 = "B" + "A".repeat(86); // 65 bytes em base64url
+  const AUTH = "C".repeat(22); // 16 bytes em base64url
+  const FCM = "https://fcm.googleapis.com/fcm/send/";
+  const registrar = (u: string, endpoint: string, p256 = P256, auth = AUTH) =>
+    q(u, `select registrar_push('${endpoint}', '${p256}', '${auth}')`);
+
+  it("prepara duas pessoas", async () => {
+    await reaplicar("0013", "0014", "0015", "0016");
+    await db.exec(`insert into auth.users (id, email, raw_user_meta_data) values
+      ('${LIA}', 'lia@x.com', '{"username":"lia","display_name":"Lia","primary_language":"pt"}'),
+      ('${MAX}', 'max@x.com', '{"username":"max","display_name":"Max","primary_language":"de"}');`);
+  });
+
+  it("registra o aparelho de quem está logado e cada um vê só os seus", async () => {
+    await registrar(LIA, FCM + "lia-1");
+    await registrar(MAX, "https://updates.push.services.mozilla.com/wpush/v2/max-1");
+    expect((await q<{ user_id: string }>(LIA, `select user_id from push_inscricoes`)).map((r) => r.user_id)).toEqual([LIA]);
+    expect((await q<{ endpoint: string }>(MAX, `select endpoint from push_inscricoes`))).toHaveLength(1);
+    // Registrar de novo o mesmo aparelho só troca as chaves.
+    await registrar(LIA, FCM + "lia-1", "B" + "Q".repeat(86));
+    expect((await q<{ p256dh: string }>(LIA, `select p256dh from push_inscricoes`)).map((r) => r.p256dh)).toEqual(["B" + "Q".repeat(86)]);
+  });
+
+  it("só aceita endereços dos serviços de push conhecidos, em https, e chaves no formato certo", async () => {
+    for (const e of ["https://evil.example.com/x", "http://fcm.googleapis.com/fcm/send/x", "https://fcm.googleapis.com.evil.com/x",
+      "https://web.push.apple.com.evil.com/x", "https://169.254.169.254/latest"]) {
+      await expect(registrar(LIA, e)).rejects.toThrow(/push_endpoint_conhecido/);
+    }
+    await registrar(LIA, "https://web.push.apple.com/abc");
+    await registrar(LIA, "https://wns2-par02p.notify.windows.com/w/?token=abc");
+    await expect(registrar(LIA, FCM + "x", "curta")).rejects.toThrow(/push_chaves_formato/);
+    await expect(registrar(LIA, FCM + "x", P256, "a'b")).rejects.toThrow();
+  });
+
+  it("o navegador não grava direto na tabela nem mexe no aparelho de outra pessoa", async () => {
+    await expect(as(LIA, () => db.query(`insert into push_inscricoes (user_id, endpoint, p256dh, auth) values ('${MAX}', '${FCM}falso', '${P256}', '${AUTH}')`))).rejects.toThrow();
+    await expect(as(LIA, () => db.query(`update push_inscricoes set user_id = '${LIA}'`))).rejects.toThrow();
+    expect(await q(LIA, `delete from push_inscricoes where user_id = '${MAX}' returning id`)).toHaveLength(0);
+    await q(LIA, `select remover_push('https://updates.push.services.mozilla.com/wpush/v2/max-1')`);
+    expect(await q(MAX, `select id from push_inscricoes`)).toHaveLength(1);
+  });
+
+  it("o mesmo navegador em outra conta passa para quem está logado agora", async () => {
+    await registrar(MAX, FCM + "lia-1");
+    expect((await q<{ endpoint: string }>(LIA, `select endpoint from push_inscricoes`)).map((r) => r.endpoint)).not.toContain(FCM + "lia-1");
+    expect((await q<{ endpoint: string }>(MAX, `select endpoint from push_inscricoes`)).map((r) => r.endpoint)).toContain(FCM + "lia-1");
+  });
+
+  it("no máximo 10 aparelhos por pessoa: o mais antigo sai", async () => {
+    await db.exec(`delete from push_inscricoes where user_id = '${LIA}';
+      insert into push_inscricoes (user_id, endpoint, p256dh, auth, criada_em)
+      select '${LIA}', '${FCM}velho-' || i, '${P256}', '${AUTH}', now() - (20 - i) * interval '1 day' from generate_series(1, 10) i;`);
+    await registrar(LIA, FCM + "novo");
+    const eps = (await q<{ endpoint: string }>(LIA, `select endpoint from push_inscricoes`)).map((r) => r.endpoint);
+    expect(eps).toHaveLength(10);
+    expect(eps).toContain(FCM + "novo");
+    expect(eps).not.toContain(FCM + "velho-1");
+  });
+
+  it("remover_push apaga o aparelho de quem está logado", async () => {
+    await q(LIA, `select remover_push('${FCM}novo')`);
+    expect((await q<{ endpoint: string }>(LIA, `select endpoint from push_inscricoes`)).map((r) => r.endpoint)).not.toContain(FCM + "novo");
+  });
+
+  it("visitante sem login não registra nada", async () => {
+    await expect(as(null, () => db.query(`select registrar_push('${FCM}anon', '${P256}', '${AUTH}')`))).rejects.toThrow(/not authenticated/);
+    await db.exec("set role anon;");
+    try {
+      await expect(db.query(`select registrar_push('${FCM}anon', '${P256}', '${AUTH}')`)).rejects.toThrow(/permission denied/);
+    } finally { await db.exec("reset role;"); }
+  });
+
+  it("apagar a conta apaga os aparelhos", async () => {
+    await db.exec(`delete from profiles where id = '${MAX}'`);
+    expect((await db.query(`select 1 from push_inscricoes where user_id = '${MAX}'`)).rows).toHaveLength(0);
+  });
+
+  it("a migration 0016 pode ser aplicada de novo sem erro", async () => {
+    await reaplicar("0016");
+  });
+});

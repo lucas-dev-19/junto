@@ -13,6 +13,7 @@ import { Avatar, Button } from "./ui";
 import { Icone } from "./Icone";
 import { problemaDaFoto } from "@/lib/avatar";
 import { BUCKET_FOTOS_CHAT, EMOJIS, inserirNoCursor, novoCaminhoFotoChat, reduzirFotoChat } from "@/lib/fotos-chat";
+import { notificar } from "@/lib/push-cliente";
 
 /** Motivos de denúncia (os valores são os aceitos pelo banco). */
 const MOTIVOS = [
@@ -74,6 +75,17 @@ export function ChatView({ conversationId, meId, myLanguage, other }: { conversa
     document.addEventListener("visibilitychange", voltou); window.addEventListener("focus", voltou);
     return () => { document.removeEventListener("visibilitychange", voltou); window.removeEventListener("focus", voltou); };
   }, [markRead]);
+
+  /**
+   * Notificação para quem recebe, já com a tradução no idioma dela: espera a tradução terminar, mas no máximo 4 s
+   * (o aviso não pode atrasar por causa do tradutor).
+   */
+  const avisarQuemRecebe = useCallback((id: string, traduzindo: Promise<unknown>) => {
+    let feito = false;
+    const ir = () => { if (!feito) { feito = true; notificar({ tipo: "mensagem", id }); } };
+    void traduzindo.finally(ir);
+    setTimeout(ir, 4000);
+  }, []);
 
   const requestTranslation = useCallback(async (id: string) => {
     try {
@@ -313,7 +325,7 @@ export function ChatView({ conversationId, meId, myLanguage, other }: { conversa
       }
       setText(""); setRespondendo(null);
       setMsgs((c) => (c.some((m) => m.id === data.id) ? c : [...c, data as Message]));
-      if (legenda) void requestTranslation(data.id);
+      avisarQuemRecebe(data.id, legenda ? requestTranslation(data.id) : Promise.resolve());
     } finally {
       setEnviandoFoto(false);
     }
@@ -344,12 +356,13 @@ export function ChatView({ conversationId, meId, myLanguage, other }: { conversa
     }
     // o evento realtime pode chegar antes do retorno: evitamos duplicar
     setMsgs((c) => { const without = c.filter((m) => m.id !== tempId); return without.some((m) => m.id === data.id) ? without : [...without, data as Message]; });
-    void requestTranslation(data.id);
+    avisarQuemRecebe(data.id, requestTranslation(data.id));
   }
 
   async function startCall(video = false) {
     const { data, error } = await supabase.from("calls").insert({ conversation_id: conversationId, caller_id: meId, callee_id: other.id }).select("id").single();
     if (error || !data) return setErr("Não foi possível iniciar a chamada.");
+    notificar({ tipo: "chamada", id: data.id });
     router.push(`/chamada/${data.id}${video ? "?video=1" : ""}`);
   }
   async function block() {

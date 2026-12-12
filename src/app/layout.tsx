@@ -15,6 +15,8 @@ export const metadata: Metadata = {
   title: { default: SITE_TITULO, template: "%s | Junto" },
   description: SITE_DESCRICAO,
   applicationName: SITE_NOME,
+  // iPhone: "Adicionar à Tela de Início" abre como app (e só assim o iPhone entrega notificações de sites).
+  appleWebApp: { capable: true, title: SITE_NOME, statusBarStyle: "default" },
   robots: { index: false, follow: true },
   openGraph: openGraph({ title: SITE_TITULO, description: SITE_DESCRICAO, url: "/" }),
   twitter: { card: "summary_large_image", title: SITE_TITULO, description: SITE_DESCRICAO, images: [IMAGEM_COMPARTILHAR] },

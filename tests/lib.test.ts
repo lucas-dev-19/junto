@@ -818,3 +818,21 @@ describe("histórico de chamadas", () => {
     expect(contarPerdidas(lista, "ana", Date.parse("2026-12-12T09:00:00Z"), agora)).toBe(1);
   });
 });
+
+import { textoNoIdioma } from "@/lib/conversa";
+import { deBase64Url, paraBase64Url } from "@/lib/push-cliente";
+describe("notificações: texto e chaves", () => {
+  const tr = [{ target_language: "es", translated_text: "Hola", status: "ok" }, { target_language: "en", translated_text: null, status: "failed" }];
+  it("textoNoIdioma: tradução pronta no idioma de quem recebe; senão, o original", () => {
+    expect(textoNoIdioma("Olá", "pt", "es", tr)).toBe("Hola");
+    expect(textoNoIdioma("Olá", "pt", "en", tr)).toBe("Olá");
+    expect(textoNoIdioma("Olá", "pt", "pt", tr)).toBe("Olá");
+    expect(textoNoIdioma("Olá", "pt", null, tr)).toBe("Olá");
+    expect(textoNoIdioma("Olá", "pt", "fr", [])).toBe("Olá");
+  });
+  it("chaves do navegador viram base64url sem '=' e voltam aos mesmos bytes", () => {
+    expect(paraBase64Url("ab+/cd==")).toBe("ab-_cd");
+    const bytes = Buffer.from([0, 255, 250, 1, 2, 3, 4]);
+    expect(Buffer.from(deBase64Url(bytes.toString("base64url"))).equals(bytes)).toBe(true);
+  });
+});

@@ -128,9 +128,10 @@ describe("middleware: apresentação em / e páginas protegidas", () => {
     }
   });
 
-  it("robots, sitemap, ícones e imagens de compartilhamento ficam fora do middleware", () => {
+  it("robots, sitemap, ícones, imagens de compartilhamento e arquivos do app instalável ficam fora do middleware", () => {
     const re = new RegExp(`^${config.matcher[0]}$`);
-    for (const c of ["/robots.txt", "/sitemap.xml", "/opengraph-image", "/twitter-image", "/favicon.ico", "/icon.svg", "/apple-icon.png", "/api/health"]) expect(re.test(c), c).toBe(false);
-    for (const c of ["/", "/login", "/contatos"]) expect(re.test(c), c).toBe(true);
+    for (const c of ["/robots.txt", "/sitemap.xml", "/opengraph-image", "/twitter-image", "/favicon.ico", "/icon.svg", "/apple-icon.png", "/api/health",
+      "/sw.js", "/manifest.webmanifest", "/icones/192.png", "/icones/selo.png"]) expect(re.test(c), c).toBe(false);
+    for (const c of ["/", "/login", "/contatos", "/chamadas", "/c/sw.js"]) expect(re.test(c), c).toBe(true);
   });
 });
