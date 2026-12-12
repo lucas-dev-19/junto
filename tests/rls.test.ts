@@ -843,3 +843,103 @@ describe("notificações: inscrições de push (0016)", () => {
     await reaplicar("0016");
   });
 });
+
+describe("mensagens de voz (0017)", () => {
+  const NINA = "00000000-0000-0000-0000-000000001701";
+  const OTTO = "00000000-0000-0000-0000-000000001702";
+  const PIA = "00000000-0000-0000-0000-000000001703";
+  type Linhas<T> = { rows: T[] };
+  const q = async <T,>(u: string, sql: string) => ((await as(u, () => db.query<T>(sql))) as Linhas<T>).rows;
+  let conv = "", msg = "";
+  const audio = (u: string, nome: string) => `${u}/${nome}`;
+  const enviar = (u: string, caminho: string | null, seg: number | null, texto = "", extra = "") =>
+    q<{ id: string }>(u, `insert into messages (conversation_id, sender_id, original_text, original_language, audio_path, audio_segundos${extra ? ", image_path" : ""})
+      values ('${conv}', '${u}', '${texto}', 'pt', ${caminho ? `'${caminho}'` : "null"}, ${seg ?? "null"}${extra ? `, '${extra}'` : ""}) returning id`);
+
+  it("prepara dois amigos com conversa e uma estranha", async () => {
+    await reaplicar("0013", "0014", "0015", "0016", "0017");
+    await db.exec(`insert into auth.users (id, email, raw_user_meta_data) values
+      ('${NINA}', 'nina@x.com', '{"username":"nina","display_name":"Nina","primary_language":"pt"}'),
+      ('${OTTO}', 'otto@x.com', '{"username":"otto","display_name":"Otto","primary_language":"de"}'),
+      ('${PIA}', 'pia@x.com', '{"username":"pia","display_name":"Pia","primary_language":"it"}');
+      insert into friendships (requester_id, addressee_id, status) values ('${NINA}', '${OTTO}', 'accepted');`);
+    conv = (await q<{ start_conversation: string }>(NINA, `select start_conversation('${OTTO}')`))[0].start_conversation;
+  });
+
+  it("mensagem de voz: texto vazio vale com áudio da própria pasta e de 1 a 120 s", async () => {
+    msg = (await enviar(NINA, audio(NINA, "abc123.webm"), 12))[0].id;
+    await enviar(NINA, audio(NINA, "abc124.m4a"), 120);
+    await enviar(NINA, audio(NINA, "abc125.ogg"), 1);
+    await expect(enviar(NINA, audio(OTTO, "x.webm"), 5)).rejects.toThrow(/messages_audio_formato/);
+    await expect(enviar(NINA, audio(NINA, "x.mp3"), 5)).rejects.toThrow(/messages_audio_formato/);
+    await expect(enviar(NINA, audio(NINA, "../x.webm"), 5)).rejects.toThrow(/messages_audio_formato/);
+    await expect(enviar(NINA, audio(NINA, "x.webm"), 0)).rejects.toThrow(/messages_audio_formato/);
+    await expect(enviar(NINA, audio(NINA, "x.webm"), 121)).rejects.toThrow(/messages_audio_formato/);
+    await expect(enviar(NINA, audio(NINA, "x.webm"), null)).rejects.toThrow(/messages_audio_formato/);
+    await expect(enviar(NINA, null, null)).rejects.toThrow(/messages_conteudo/);
+    await expect(enviar(NINA, audio(NINA, "x.webm"), 5, "", `${NINA}/foto1.jpg`)).rejects.toThrow(/messages_audio_formato/);
+  });
+
+  it("o áudio não pode ser trocado; a transcrição pode ser corrigida por quem enviou", async () => {
+    await expect(q(NINA, `update messages set audio_path = '${audio(NINA, "outro.webm")}' where id = '${msg}'`)).rejects.toThrow(/coluna_bloqueada/);
+    await expect(q(NINA, `update messages set audio_segundos = 99 where id = '${msg}'`)).rejects.toThrow(/coluna_bloqueada/);
+    await expect(q(NINA, `update messages set original_language = 'de' where id = '${msg}'`)).rejects.toThrow(/coluna_bloqueada/);
+    const r = await q<{ edited_at: string | null }>(NINA, `update messages set original_text = 'Bom dia' where id = '${msg}' returning edited_at`);
+    expect(r[0].edited_at).not.toBeNull();
+    expect(await q(OTTO, `update messages set original_text = 'x' where id = '${msg}' returning id`)).toHaveLength(0);
+  });
+
+  it("o servidor grava a transcrição e o idioma detectado sem marcar \"editada\"", async () => {
+    const m2 = (await enviar(NINA, audio(NINA, "srv1.webm"), 3))[0].id;
+    // O servidor grava com a chave de serviço (no Supabase ela ignora a RLS; aqui, o superusuário faz esse papel).
+    await db.exec(`update messages set original_text = 'Guten Tag', original_language = 'de' where id = '${m2}'`);
+    const r = (await q<{ original_text: string; original_language: string; edited_at: string | null }>(OTTO, `select original_text, original_language, edited_at from messages where id = '${m2}'`))[0];
+    expect(r).toEqual({ original_text: "Guten Tag", original_language: "de", edited_at: null });
+  });
+
+  it("apagar a mensagem limpa o áudio para todos", async () => {
+    await q(NINA, `update messages set deleted_at = now() where id = '${msg}'`);
+    const r = (await q<{ audio_path: string | null; audio_segundos: number | null; original_text: string }>(OTTO, `select audio_path, audio_segundos, original_text from messages where id = '${msg}'`))[0];
+    expect(r).toEqual({ audio_path: null, audio_segundos: null, original_text: "" });
+  });
+
+  it("Storage: envia só na própria pasta, com nome e extensão certos; ouve só quem está na conversa", async () => {
+    const subir = (u: string, nome: string) => as(u, () => db.query(`insert into storage.objects (bucket_id, name, owner) values ('audios-chat', '${nome}', '${u}')`));
+    await subir(NINA, audio(NINA, "st1.webm"));
+    await expect(subir(NINA, audio(OTTO, "st2.webm"))).rejects.toThrow();
+    await expect(subir(NINA, audio(NINA, "st3.mp3"))).rejects.toThrow();
+    await expect(subir(NINA, audio(NINA, "ST4.webm"))).rejects.toThrow();
+    await enviar(NINA, audio(NINA, "st1.webm"), 4);
+    const ver = (u: string) => q(u, `select name from storage.objects where bucket_id = 'audios-chat' and name = '${audio(NINA, "st1.webm")}'`);
+    expect(await ver(OTTO)).toHaveLength(1);
+    expect(await ver(PIA)).toHaveLength(0);
+    // Já usado numa mensagem: não pode ser enviado de novo com o mesmo nome.
+    await db.exec(`delete from storage.objects where name = '${audio(NINA, "st1.webm")}'`);
+    await expect(subir(NINA, audio(NINA, "st1.webm"))).rejects.toThrow();
+    // Outra pessoa não apaga o áudio da Nina.
+    await subir(NINA, audio(NINA, "st5.webm"));
+    expect(await q(OTTO, `delete from storage.objects where name = '${audio(NINA, "st5.webm")}' returning id`)).toHaveLength(0);
+  });
+
+  it("no máximo 100 áudios por dia por pessoa", async () => {
+    await db.exec(`insert into storage.objects (bucket_id, name, owner) select 'audios-chat', '${OTTO}/cota' || i || '.webm', '${OTTO}' from generate_series(1, 100) i`);
+    await expect(as(OTTO, () => db.query(`insert into storage.objects (bucket_id, name, owner) values ('audios-chat', '${OTTO}/cota101.webm', '${OTTO}')`))).rejects.toThrow();
+  });
+
+  it("a lista de conversas mostra \"🎤 Mensagem de voz\"", async () => {
+    await enviar(NINA, audio(NINA, "ultima.webm"), 7);
+    const r = (await q<{ last_text: string }>(OTTO, `select last_text from conversation_overview() where conversation_id = '${conv}'`))[0];
+    expect(r.last_text).toBe("🎤 Mensagem de voz");
+  });
+
+  it("funções novas fechadas para visitante; gatilhos nem para quem está logado", async () => {
+    const abertas = await db.query<{ f: string }>(`select p.oid::regprocedure::text f from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = 'public' and (has_function_privilege('anon', p.oid, 'execute')
+        or (pg_get_function_result(p.oid) = 'trigger' and has_function_privilege('authenticated', p.oid, 'execute')))`);
+    expect(abertas.rows.map((r) => r.f)).toEqual([]);
+  });
+
+  it("a migration 0017 pode ser aplicada de novo sem erro", async () => {
+    await reaplicar("0017");
+  });
+});

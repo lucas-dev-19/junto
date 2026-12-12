@@ -41,7 +41,7 @@ export async function POST(req: Request) {
   if (pedido.tipo === "mensagem") {
     // Com o login de quem pediu: a RLS só mostra mensagens das conversas da pessoa.
     const { data: m } = await supabase.from("messages")
-      .select("id, conversation_id, sender_id, original_text, original_language, image_path, deleted_at, created_at").eq("id", pedido.id).maybeSingle();
+      .select("id, conversation_id, sender_id, original_text, original_language, image_path, audio_path, deleted_at, created_at").eq("id", pedido.id).maybeSingle();
     if (!m || m.sender_id !== user.id || m.deleted_at || !recente(m.created_at, 2 * 60_000)) return NextResponse.json({ error: "not_found" }, { status: 404 });
     const { data: membros } = await supabase.from("conversation_members").select("user_id").eq("conversation_id", m.conversation_id);
     destinatarios = (membros ?? []).map((x) => x.user_id);

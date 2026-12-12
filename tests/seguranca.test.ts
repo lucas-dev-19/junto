@@ -28,6 +28,8 @@ describe("Content-Security-Policy", () => {
   it("conexões só com o próprio site, o Supabase do projeto e o Gemini", () => {
     expect(diretiva(csp, "connect-src")).toEqual(["'self'", "https://projeto.supabase.co", "wss://projeto.supabase.co", "https://generativelanguage.googleapis.com", "wss://generativelanguage.googleapis.com"]);
     expect(diretiva(csp, "img-src")).toEqual(["'self'", "data:", "blob:", "https://projeto.supabase.co"]);
+    // Mensagens de voz tocam pelo link temporário do Storage do Supabase.
+    expect(diretiva(csp, "media-src")).toEqual(["'self'", "blob:", "https://projeto.supabase.co"]);
     expect(csp).not.toMatch(/\*/);
   });
 
