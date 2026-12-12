@@ -655,6 +655,19 @@ describe("segurança (0013)", () => {
     expect((await db.query<{ a: boolean }>(`select has_function_privilege('authenticated', 'public.start_conversation(uuid)', 'execute') a`)).rows[0].a).toBe(true);
   });
 
+  it("funções de gatilho não podem ser chamadas pela API, mas os gatilhos continuam disparando (0014)", async () => {
+    await db.exec(readFileSync(join(__dirname, "../supabase/migrations/0014.sql"), "utf8"));
+    const abertas = await db.query<{ f: string }>(`select p.oid::regprocedure::text f from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = 'public' and pg_get_function_result(p.oid) in ('trigger', 'event_trigger') and has_function_privilege('authenticated', p.oid, 'execute')`);
+    expect(abertas.rows.map((r) => r.f)).toEqual([]);
+    await expect(as(CAIO, () => db.query("select public.touch_conversation()"))).rejects.toThrow(/permission denied/);
+    // Os gatilhos seguem valendo para quem está logado: data forçada pelo servidor numa mensagem nova.
+    const m = (await q<{ antiga: boolean }>(ENZO, `insert into messages (conversation_id, sender_id, original_text, original_language, created_at)
+      select conversation_id, '${ENZO}', 'depois da 0014', 'en', '2000-01-01' from conversation_members where user_id = '${ENZO}' limit 1
+      returning created_at < now() - interval '1 minute' antiga`))[0];
+    expect(m.antiga).toBe(false);
+  });
+
   it("a migration 0013 pode ser aplicada de novo sem erro", async () => {
     await db.exec(readFileSync(join(__dirname, "../supabase/migrations/0013.sql"), "utf8"));
   });
