@@ -6,7 +6,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { execSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { generateKeyPairSync, randomBytes } from "node:crypto";
 import sodium from "libsodium-wrappers";
 
 // ---------------------------------------------------------------- identidades fixas do projeto
@@ -26,6 +26,13 @@ const pendencias = [];
 const log = (...a) => console.log(...a);
 const senha = () => randomBytes(32).toString("base64").replace(/[^A-Za-z0-9]/g, "").slice(0, 32);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** Par de chaves VAPID (P-256) em base64url: pública de 65 bytes, privada de 32 (mesmo formato de src/lib/push.ts). */
+function parVapid() {
+  const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+  const pub = publicKey.export({ format: "jwk" });
+  const x = Buffer.from(pub.x, "base64url"), y = Buffer.from(pub.y, "base64url");
+  return { publica: Buffer.concat([Buffer.from([4]), x, y]).toString("base64url"), privada: privateKey.export({ format: "jwk" }).d };
+}
 
 async function api(base, token, method, path, body, allow = []) {
   const r = await fetch(base + path, {
@@ -150,6 +157,17 @@ else {
   }
 }
 
+// ================================================================ 3b. Notificações no localhost (chaves VAPID do TESTE)
+log("3b. Notificações (VAPID)");
+if (env.NEXT_PUBLIC_VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY) log("  chaves das notificações já estão no .env.local");
+else if (SO_CHECAR) pendencias.push("criar as chaves das notificações (VAPID) no .env.local");
+else {
+  const par = parVapid();
+  setLocal("NEXT_PUBLIC_VAPID_PUBLIC_KEY", par.publica);
+  setLocal("VAPID_PRIVATE_KEY", par.privada);
+  log("  chaves das notificações criadas e gravadas no .env.local");
+}
+
 // ================================================================ 4. Vercel (site = PRINCIPAL)
 log("4. Vercel");
 const { data: proj } = await vc("GET", `/v9/projects/${VERCEL_PROJECT_ID}?teamId=${VERCEL_ORG_ID}`);
@@ -164,6 +182,19 @@ if (env.CLOUDFLARE_TURN_KEY_ID && env.CLOUDFLARE_TURN_API_TOKEN && !temEnv("CLOU
     log("  Vercel: variáveis de TURN gravadas em produção (valem no próximo deploy)");
   }
 } else log("  Vercel: variáveis de produção conferidas");
+// Notificações (Web Push): um par de chaves VAPID para o site, diferente do par do localhost. Nunca é trocado depois
+// de criado (trocar desliga as notificações de todo mundo até cada um abrir o app de novo).
+if (!temEnv("VAPID_PRIVATE_KEY")) {
+  if (SO_CHECAR) pendencias.push("Vercel: criar as chaves das notificações (VAPID)");
+  else {
+    const par = parVapid();
+    await vc("POST", `/v10/projects/${VERCEL_PROJECT_ID}/env?upsert=true&teamId=${VERCEL_ORG_ID}`, [
+      { key: "NEXT_PUBLIC_VAPID_PUBLIC_KEY", value: par.publica, type: "plain", target: ["production"] },
+      { key: "VAPID_PRIVATE_KEY", value: par.privada, type: "sensitive", target: ["production"] },
+    ]);
+    log("  Vercel: chaves das notificações gravadas em produção (valem no próximo deploy)");
+  }
+} else log("  Vercel: chaves das notificações já existem");
 // Publicação sem token no GitHub: um gancho da Vercel que só publica a main e não expira.
 const NOME_GANCHO = "github-actions-publicar";
 let gancho = (proj.link?.deployHooks ?? []).find((h) => h.name === NOME_GANCHO && h.ref === "main");

@@ -118,7 +118,7 @@ Na dúvida se algo custa, pergunte antes de fazer.
 
 ## 7. Segredos
 
-- `GEMINI_API_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `CLOUDFLARE_TURN_KEY_ID` e `CLOUDFLARE_TURN_API_TOKEN` são só do servidor. `SUPABASE_ACCESS_TOKEN`, `VERCEL_TOKEN` e `CLOUDFLARE_API_TOKEN` são só do computador do Lucas e dos segredos do GitHub.
+- `GEMINI_API_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `CLOUDFLARE_TURN_KEY_ID`, `CLOUDFLARE_TURN_API_TOKEN` e `VAPID_PRIVATE_KEY` são só do servidor. `NEXT_PUBLIC_VAPID_PUBLIC_KEY` é pública de propósito (o navegador a entrega ao serviço de push). `SUPABASE_ACCESS_TOKEN`, `VERCEL_TOKEN` e `CLOUDFLARE_API_TOKEN` são só do computador do Lucas e dos segredos do GitHub.
 - O repositório é público: nada secreto pode entrar em código, teste, documentação, issue ou descrição de PR.
 - Nunca use o prefixo `NEXT_PUBLIC_` em segredo. Esse prefixo envia o valor para o navegador.
 - Nunca faça commit de `.env`, `.env.local` ou de qualquer `.env.*`; só `.env.example` entra no Git.
@@ -127,7 +127,8 @@ Na dúvida se algo custa, pergunte antes de fazer.
 - Banco: toda função nova numa migration leva `revoke execute on function ... from public, anon` e `grant execute ... to authenticated` (função de gatilho: revoke também de `authenticated`, ela dispara mesmo sem a permissão; 0014) (o teste "nenhuma função do banco roda para visitante sem login" reprova se faltar). Função SECURITY DEFINER sempre com `set search_path` e usando `auth.uid()`, nunca um id que venha do navegador. Data, código ou estado que o navegador não deve escolher é definido por trigger (`forcar_campos_do_servidor`, 0013).
 - O GitHub procura segredos em todo push e bloqueia o push que tiver um (secret scanning com push protection), avisa de dependência com falha (Dependabot) e analisa o código (CodeQL). Falha de segurança é avisada em particular pelo GitHub (`SECURITY.md`).
 - Workflow Funcionários: o código dos funcionários só roda no job sem permissão de escrita; o job que escreve não roda nada do repositório. Não junte os dois.
-- Código que lê segredo fica em rotas de API ou em `src/lib/gemini/server.ts` e `src/lib/ice.ts`. Esses arquivos nunca são importados por componente `"use client"`.
+- Código que lê segredo fica em rotas de API ou em `src/lib/gemini/server.ts`, `src/lib/ice.ts` e `src/lib/push.ts`. Esses arquivos nunca são importados por componente `"use client"` (`tests/seguranca.test.ts` confere).
+- Notificações (0016): o navegador só diz o que aconteceu (`/api/notificacoes`); o servidor confere no banco, com o login de quem pediu, que foi a própria pessoa e que é recente, e monta o aviso. O aviso vai cifrado (RFC 8291) e só para os serviços de push conhecidos (Google, Mozilla, Apple, Microsoft), a mesma lista no banco e em `src/lib/push.ts`. O service worker (`public/sw.js`) não guarda nada em cache. O par VAPID do site nunca é trocado.
 
 ## 8. Inteligência artificial (Google Gemini)
 

@@ -30,6 +30,7 @@
 - **Proteção contra abuso no banco:** no máximo 60 mensagens, 10 chamadas, 20 pedidos de amizade e 10 convites por minuto por pessoa. Script, bot ou loop com defeito não derrubam o sistema.
 - **Índices** nas consultas quentes (mensagens por remetente, chamadas por destinatário/estado, amizades, convites).
 - **Degradação suave:** sem Gemini, o chat mostra o original e a chamada segue com o áudio original; sem a chave de serviço, o chat traduz sem gravar; erros de tela caem numa página amigável com botão "Tentar de novo".
+- **Notificações (Web Push):** os serviços de push dos navegadores são gratuitos. Cada mensagem enviada gera um pedido a mais ao servidor (`/api/notificacoes`, até 60 por minuto por pessoa) e um envio por aparelho de quem recebe (até 10 aparelhos por pessoa). Aparelho que desligou as notificações sai da lista sozinho no primeiro aviso recusado.
 - **Monitoramento:** `GET /api/health` (200 = tudo certo, 503 = banco fora). Só informa se o banco responde; não revela quais chaves estão configuradas. A ação `Saúde do site` (GitHub Actions) consulta a cada 6 h e acusa falha; basta criar a variável `SITE_URL`.
 
 ## 4. O que VOCÊ precisa fazer antes de abrir para muita gente

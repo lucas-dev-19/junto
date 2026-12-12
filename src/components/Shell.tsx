@@ -10,6 +10,7 @@ import { IncomingCall } from "./IncomingCall";
 import { Icone, type NomeIcone } from "./Icone";
 import { PortaoDePermissoes } from "./PortaoDePermissoes";
 import { CHAVE_CHAMADAS_VISTAS, contarPerdidas, type ChamadaDoHistorico } from "@/lib/chamadas";
+import { ativarNotificacoes, CHAVE_AVISO_DISPENSADO, guardarPedidoDeInstalacao, registrarServiceWorker, sincronizarNotificacoes, suportaNotificacoes } from "@/lib/push-cliente";
 
 export function Shell({ me, children }: { me: Profile; children: React.ReactNode }) {
   const supabase = useMemo(() => createClient(), []);
@@ -20,6 +21,26 @@ export function Shell({ me, children }: { me: Profile; children: React.ReactNode
   const [online, setOnline] = useState(true);
   const [pending, setPending] = useState(0);
   const [perdidas, setPerdidas] = useState(0);
+  const [avisoNotificacoes, setAvisoNotificacoes] = useState(false);
+
+  // App instalável e notificações: registra o service worker, confere a inscrição deste aparelho e, ao tocar numa
+  // notificação com o Junto já aberto, abre a conversa ou a chamada aqui mesmo.
+  useEffect(() => {
+    const soltar = guardarPedidoDeInstalacao();
+    void registrarServiceWorker().then(() => sincronizarNotificacoes(supabase, me.id));
+    const abrir = (e: MessageEvent) => {
+      const d = e.data as { tipo?: unknown; url?: unknown } | null;
+      if (d?.tipo === "junto:abrir" && typeof d.url === "string" && /^\/[a-z0-9/-]*$/i.test(d.url)) router.push(d.url);
+    };
+    navigator.serviceWorker?.addEventListener("message", abrir);
+    if (suportaNotificacoes() && Notification.permission === "default" && !localStorage.getItem(CHAVE_AVISO_DISPENSADO)) setAvisoNotificacoes(true);
+    return () => { soltar(); navigator.serviceWorker?.removeEventListener("message", abrir); };
+  }, [supabase, me.id, router]);
+  const responderAviso = async (ativar: boolean) => {
+    setAvisoNotificacoes(false);
+    localStorage.setItem(CHAVE_AVISO_DISPENSADO, "1");
+    if (ativar) await ativarNotificacoes(supabase, me.id);
+  };
 
   // Chamadas perdidas desde a última visita ao histórico (guardado no aparelho). Primeira vez no aparelho: começa do zero.
   const contarChamadas = useCallback(async () => {
@@ -115,6 +136,19 @@ export function Shell({ me, children }: { me: Profile; children: React.ReactNode
         {naAba && <div className="md:hidden"><Abas pathname={pathname} pending={pending} perdidas={perdidas} /></div>}
       </main>
       <IncomingCall me={me} onAccepted={(id) => router.push(`/chamada/${id}`)} />
+      {avisoNotificacoes && (
+        <div role="dialog" aria-label="Ativar notificações" className="fixed inset-x-3 bottom-24 z-40 flex items-start gap-3 rounded-3xl bg-cartao p-4 shadow-xl ring-1 ring-marca/15 md:inset-x-auto md:bottom-4 md:right-4 md:w-96">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-marca-clara text-realce"><Icone nome="sino" /></span>
+          <div className="min-w-0 flex-1">
+            <p className="font-extrabold">Avisar quando chegar mensagem?</p>
+            <p className="mt-0.5 text-sm text-tinta-suave">Receba mensagens e ligações mesmo com o Junto fechado. Dá para mudar depois em Ajustes.</p>
+            <div className="mt-3 flex gap-2">
+              <Button onClick={() => void responderAviso(true)}>Ativar</Button>
+              <Button variant="soft" onClick={() => void responderAviso(false)}>Agora não</Button>
+            </div>
+          </div>
+        </div>
+      )}
       <PortaoDePermissoes />
     </div>
   );

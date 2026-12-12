@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { CHAVE_CHAMADAS_VISTAS, descreverChamada, quandoFoi, type ChamadaDoHistorico } from "@/lib/chamadas";
+import { notificar } from "@/lib/push-cliente";
 import type { Profile } from "@/lib/types";
 import { Avatar, Button } from "./ui";
 import { Icone } from "./Icone";
@@ -42,6 +43,7 @@ export function HistoricoDeChamadas({ meId }: { meId: string }) {
     setErro(null);
     const { data, error } = await supabase.from("calls").insert({ conversation_id: c.conversation_id, caller_id: meId, callee_id: outro }).select("id").single();
     if (error || !data) return setErro("Não foi possível ligar. Vocês precisam ser amigos e não ter bloqueio.");
+    notificar({ tipo: "chamada", id: data.id });
     router.push(`/chamada/${data.id}${video ? "?video=1" : ""}`);
   }
 

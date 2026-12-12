@@ -67,5 +67,7 @@ export async function middleware(req: NextRequest) {
   }
   return finalizar(NextResponse.next({ request: { headers } }));
 }
-// Fora do middleware: API, arquivos do Next, ícones e os arquivos públicos de SEO (robots, sitemap e imagens de compartilhamento).
-export const config = { matcher: ["/((?!api/|_next/static|_next/image|favicon.ico|icon.svg|apple-icon|robots.txt|sitemap.xml|opengraph-image|twitter-image).*)"] };
+// Fora do middleware: API, arquivos do Next, ícones, os arquivos públicos de SEO (robots, sitemap e imagens de
+// compartilhamento) e os do app instalável (service worker, manifesto e ícones): o navegador busca o service worker
+// mesmo sem login, para ver se há versão nova, e um redirecionamento para /login o quebraria.
+export const config = { matcher: ["/((?!api/|_next/static|_next/image|favicon.ico|icon.svg|apple-icon|robots.txt|sitemap.xml|opengraph-image|twitter-image|sw.js|manifest.webmanifest|icones/).*)"] };

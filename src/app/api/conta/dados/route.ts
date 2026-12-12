@@ -20,7 +20,7 @@ export async function GET(req: Request) {
   if (!rl.ok) return NextResponse.json({ error: "rate_limited" }, { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } });
 
   const me = user.id;
-  const [perfil, amizades, bloqueios, denuncias, convites, conversas, mensagens, chamadas, participacoes, pedidos, reacoes] = await Promise.all([
+  const [perfil, amizades, bloqueios, denuncias, convites, conversas, mensagens, chamadas, participacoes, pedidos, reacoes, aparelhos] = await Promise.all([
     // O perfil completo (com maioridade e data do aceite) só sai pela função meu_perfil(): a tabela esconde essas colunas.
     supabase.rpc("meu_perfil"),
     supabase.from("friendships").select("*").or(`requester_id.eq.${me},addressee_id.eq.${me}`),
@@ -33,6 +33,7 @@ export async function GET(req: Request) {
     supabase.from("call_participants").select("*").eq("user_id", me),
     supabase.from("privacidade_pedidos").select("*").eq("user_id", me),
     supabase.from("message_reactions").select("message_id, emoji, updated_at").eq("user_id", me).not("emoji", "is", null),
+    supabase.from("push_inscricoes").select("endpoint, criada_em").eq("user_id", me),
   ]);
 
   // Fotos enviadas no chat: links temporários (24 h) para baixar os arquivos.
@@ -55,6 +56,8 @@ export async function GET(req: Request) {
     chamadas: chamadas.data ?? [],
     participacoes_em_chamadas: participacoes.data ?? [],
     pedidos_de_privacidade: pedidos.data ?? [],
+    // O endereço completo funciona como uma chave para entregar avisos: sai só o serviço de notificações e a data.
+    aparelhos_com_notificacoes: (aparelhos.data ?? []).map((a) => ({ servico: new URL(a.endpoint as string).host, ativado_em: a.criada_em })),
     observacoes: [
       "O áudio e o vídeo das chamadas não são gravados pelo Junto.",
       "A preferência de modo claro ou escuro fica só no seu navegador.",

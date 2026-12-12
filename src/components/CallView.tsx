@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
+import { notificar } from "@/lib/push-cliente";
 import type { Profile } from "@/lib/types";
 import { PHASE_LABEL, type CallPhase } from "@/lib/call-state";
 import { openTranslationSession, preloadTranslation, type TranslationSession } from "@/lib/realtime-translation";
@@ -293,6 +294,9 @@ export function CallView({ callId, conversationId, meId, isCaller, initialStatus
         await send("hangup", null);
         // Em chamada de grupo, sair não derruba os outros: a chamada só termina quando o último sai.
         if (!group || othersLeft === 0) await supabase.from("calls").update({ status, ended_at: new Date().toISOString() }).eq("id", callId).in("status", ["ringing", "active"]);
+        // Ninguém atendeu (deu o tempo ou quem ligou desistiu): quem foi chamado recebe o aviso de chamada perdida,
+        // no lugar do "está ligando". O servidor confere que a chamada terminou sem ser atendida.
+        if (isCaller && initialStatus === "ringing" && !connectedOnce) notificar({ tipo: "chamada_perdida", id: callId });
       }
       await supabase.from("call_participants").update({ left_at: new Date().toISOString() }).eq("call_id", callId).eq("user_id", meId);
       cleanup();

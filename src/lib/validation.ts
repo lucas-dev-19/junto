@@ -23,3 +23,11 @@ export const callSessionSchema = z.object({
   call_id: z.string().uuid(),
   target_language: z.enum(LANGUAGE_CODES),
 });
+/** Pedido de notificação (/api/notificacoes): quem envia diz o que aconteceu; o servidor confere no banco e monta o aviso. */
+export const notificacaoSchema = z.discriminatedUnion("tipo", [
+  z.object({ tipo: z.literal("mensagem"), id: z.string().uuid() }),
+  z.object({ tipo: z.literal("chamada"), id: z.string().uuid() }),
+  z.object({ tipo: z.literal("chamada_perdida"), id: z.string().uuid() }),
+  z.object({ tipo: z.literal("convite_chamada"), id: z.string().uuid(), para: z.string().uuid() }),
+]);
+export type PedidoDeNotificacao = z.infer<typeof notificacaoSchema>;
