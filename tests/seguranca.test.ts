@@ -103,3 +103,20 @@ describe("JSON dentro de <script>", () => {
     expect(JSON.parse(s)).toEqual({ nome: "</script><script>alert(1)</script>" });
   });
 });
+
+describe("GitHub Actions e banco", () => {
+  it("workflows só usam ações da própria GitHub (o repositório bloqueia as outras)", async () => {
+    const { readdirSync, readFileSync } = await import("node:fs");
+    for (const f of readdirSync(".github/workflows")) {
+      for (const [, acao] of readFileSync(`.github/workflows/${f}`, "utf8").matchAll(/uses:\s*([^\s#]+)/g)) {
+        expect(acao, `${f}: ${acao}`).toMatch(/^actions\//);
+      }
+    }
+  });
+
+  it("toda conexão direta com o banco exige SSL", async () => {
+    const { readFileSync } = await import("node:fs");
+    expect(readFileSync("scripts/migrar.sh", "utf8")).toMatch(/export PGSSLMODE="\$\{PGSSLMODE:-require\}"/);
+    expect(readFileSync(".github/workflows/funcionarios.yml", "utf8")).toMatch(/^env:\n(?:.*\n)*?\s+PGSSLMODE: require/m);
+  });
+});

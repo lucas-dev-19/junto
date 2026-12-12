@@ -73,8 +73,8 @@ RLS em todas as tabelas; conversas só para membros; traduções só gravadas pe
 Proteções adicionadas em 12/12/2026 (detalhes em `SECURITY.md`):
 - **Navegador:** Content-Security-Policy com nonce por pedido (só roda script do próprio site; conexões só com o Supabase do projeto e o Gemini), HSTS, sem iframe, `Cross-Origin-Opener-Policy` e permissões mínimas (`src/lib/seguranca.ts`, `src/middleware.ts`, `next.config.ts`).
 - **API:** toda rota com login recusa pedido vindo de outro site (CSRF), por `Sec-Fetch-Site` e `Origin`.
-- **Banco (migration `0013`):** datas, código e validade de convite definidos pelo servidor; ninguém consulta amizade ou bloqueio de terceiros; cor do avatar só `#RRGGBB`; maioridade e data do aceite só para a própria pessoa; editar recusado em conversa com bloqueio; limite de 4 pessoas por chamada sem corrida; cotas (mensagens por dia, convites, denúncias, fotos no Storage); nenhuma função do banco executável sem login.
-- **GitHub:** o código dos funcionários do Reino é testado num job sem permissão de escrita; quem integra só aplica o patch conferido.
+- **Banco (migration `0013`):** datas, código e validade de convite definidos pelo servidor; ninguém consulta amizade ou bloqueio de terceiros; cor do avatar só `#RRGGBB`; maioridade e data do aceite só para a própria pessoa; editar recusado em conversa com bloqueio; limite de 4 pessoas por chamada sem corrida; cotas (mensagens por dia, convites, denúncias, fotos no Storage); nenhuma função do banco executável sem login, e as funções de gatilho não podem ser chamadas nem com login (migration `0014`); conexão direta com o banco só com SSL.
+- **GitHub:** o código dos funcionários do Reino é testado num job sem permissão de escrita; quem integra só aplica o patch conferido. Varredura de segredos com bloqueio de push, alertas do Dependabot, CodeQL, aviso privado de falha, só ações da própria GitHub nos workflows e branches da semana protegidas contra exclusão e force push.
 
 ## O que foi testado (e como)
 

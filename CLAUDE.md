@@ -44,6 +44,7 @@ Toda a interface e toda a comunicação com o Lucas são em português do Brasil
 - **Nunca** faça commit, push ou merge direto na `main`.
 - **Nunca** faça merge de pull request com verificação vermelha. "Regras de branch" vermelho significa que o PR está indo para o lugar errado: feche e abra de novo para a branch da semana.
 - O repositório é público, por decisão do Lucas em 30/11/2026. A regra **main protegida** do GitHub bloqueia push direto, apagar a `main` e merge sem as verificações "Typecheck, testes e build" e "main só recebe a branch da semana" verdes. Ninguém tem exceção.
+- A regra **branches da semana protegidas** (`s?_*`) impede apagar ou reescrever (force push) as branches da semana.
 - Depois do merge na branch da semana, a branch de trabalho pode ser apagada. As branches da semana ficam como histórico.
 - Commits e pull requests em português, com título curto que diga o que muda. Um assunto por commit.
 
@@ -99,6 +100,8 @@ Na dúvida se algo custa, pergunte antes de fazer.
 
 - Quem publica o site é só o workflow **Publicar**. Não publique pela Vercel nem pelo painel, nem com "Redeploy"; `vercel.json` desliga a publicação automática pelo GitHub.
 - O GitHub Pages fica desligado: ele não roda o app, só exporia os arquivos do repositório.
+- Workflows só usam ações da própria GitHub (`actions/*`). O repositório bloqueia as outras, e `tests/seguranca.test.ts` confere.
+- Conexão direta com o banco (`psql`) sempre com `PGSSLMODE=require`. O TESTE recusa conexão sem SSL.
 - Tudo chega ao PRINCIPAL depois de passar pelo TESTE. Se uma etapa do Publicar falha, as seguintes não rodam.
 - A configuração da publicação é feita por `npm run publicar:configurar`. Ele confere os dois Supabase, grava as variáveis na Vercel, cria o gancho de publicação e grava os segredos no GitHub. Detalhes em `PUBLICAR.md`.
 - Segredos do GitHub usados pelo Publicar: `SUPABASE_DB_URL_TESTE`, `SUPABASE_DB_URL_PRINCIPAL` e `VERCEL_DEPLOY_HOOK`. Variável usada pelo Publicar e pelo Saúde do site: `SITE_URL`.
@@ -122,6 +125,7 @@ Na dúvida se algo custa, pergunte antes de fazer.
 - Content-Security-Policy com nonce, gerada no middleware (`src/lib/seguranca.ts`). Origem externa nova no navegador (outro serviço, CDN, imagem de fora) só funciona se entrar em `politicaDeSeguranca`, com o motivo no comentário. Script inline novo precisa do nonce (`headers().get(HEADER_NONCE)`). Nunca use `'unsafe-inline'` ou `'unsafe-eval'` em `script-src` de produção, nem ponha a CSP no `next.config.ts`.
 - Toda rota de API com login começa com `pedidoDoProprioSite(req.headers)` (CSRF). O teste `tests/seguranca.test.ts` confere.
 - Banco: toda função nova numa migration leva `revoke execute on function ... from public, anon` e `grant execute ... to authenticated` (função de gatilho: revoke também de `authenticated`, ela dispara mesmo sem a permissão; 0014) (o teste "nenhuma função do banco roda para visitante sem login" reprova se faltar). Função SECURITY DEFINER sempre com `set search_path` e usando `auth.uid()`, nunca um id que venha do navegador. Data, código ou estado que o navegador não deve escolher é definido por trigger (`forcar_campos_do_servidor`, 0013).
+- O GitHub procura segredos em todo push e bloqueia o push que tiver um (secret scanning com push protection), avisa de dependência com falha (Dependabot) e analisa o código (CodeQL). Falha de segurança é avisada em particular pelo GitHub (`SECURITY.md`).
 - Workflow Funcionários: o código dos funcionários só roda no job sem permissão de escrita; o job que escreve não roda nada do repositório. Não junte os dois.
 - Código que lê segredo fica em rotas de API ou em `src/lib/gemini/server.ts` e `src/lib/ice.ts`. Esses arquivos nunca são importados por componente `"use client"`.
 
