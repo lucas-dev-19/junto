@@ -35,6 +35,8 @@ if [ "${1:-}" = "--verificar" ]; then exit 0; fi
 
 : "${DATABASE_URL:?Defina DATABASE_URL com a string do Session pooler do Supabase}"
 command -v psql >/dev/null || { echo "psql não encontrado"; exit 1; }
+# Conexão com o banco sempre criptografada: sem SSL, o psql recusa em vez de seguir em texto puro.
+export PGSSLMODE="${PGSSLMODE:-require}"
 PSQL=(psql "$DATABASE_URL" -X -q -v ON_ERROR_STOP=1)
 
 "${PSQL[@]}" -c "create schema if not exists migracoes;

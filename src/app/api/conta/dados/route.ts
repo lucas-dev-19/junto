@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { limitHit } from "@/lib/rate-limit";
-import { mesmaOrigem, VERSAO_PRIVACIDADE } from "@/lib/privacidade";
+import { VERSAO_PRIVACIDADE } from "@/lib/privacidade";
+import { pedidoDoProprioSite } from "@/lib/seguranca";
 import { BUCKET_FOTOS_CHAT } from "@/lib/fotos-chat";
 
 /**
@@ -10,7 +11,7 @@ import { BUCKET_FOTOS_CHAT } from "@/lib/fotos-chat";
  * Mensagens: só as que ela enviou (as recebidas são dados de quem escreveu).
  */
 export async function GET(req: Request) {
-  if (!mesmaOrigem(req.headers.get("origin"), req.headers.get("host"))) return NextResponse.json({ error: "forbidden" }, { status: 403 });
+  if (!pedidoDoProprioSite(req.headers)) return NextResponse.json({ error: "forbidden" }, { status: 403 });
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
@@ -20,7 +21,8 @@ export async function GET(req: Request) {
 
   const me = user.id;
   const [perfil, amizades, bloqueios, denuncias, convites, conversas, mensagens, chamadas, participacoes, pedidos] = await Promise.all([
-    supabase.from("profiles").select("*").eq("id", me).maybeSingle(),
+    // O perfil completo (com maioridade e data do aceite) só sai pela função meu_perfil(): a tabela esconde essas colunas.
+    supabase.rpc("meu_perfil"),
     supabase.from("friendships").select("*").or(`requester_id.eq.${me},addressee_id.eq.${me}`),
     supabase.from("blocks").select("*").eq("blocker_id", me),
     supabase.from("reports").select("*").eq("reporter_id", me),

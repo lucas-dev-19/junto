@@ -27,12 +27,3 @@ export const CONFIRMACAO_EXCLUSAO = "EXCLUIR";
 export function confirmacaoValida(texto: unknown): boolean {
   return typeof texto === "string" && texto.trim().toUpperCase() === CONFIRMACAO_EXCLUSAO;
 }
-
-/**
- * Pedido vindo de outro site não pode excluir conta nem baixar dados com o login da pessoa.
- * Sem cabeçalho Origin (navegação direta, mesmo site em navegadores antigos) é aceito; com Origin, precisa ser o mesmo host.
- */
-export function mesmaOrigem(origin: string | null, host: string | null): boolean {
-  if (!origin) return true;
-  try { return !!host && new URL(origin).host === host; } catch { return false; }
-}

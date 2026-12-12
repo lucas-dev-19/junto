@@ -18,7 +18,7 @@ beforeAll(async () => {
   db = new PGlite();
   // Stub mínimo do que o Supabase fornece.
   await db.exec(`
-    create role authenticated;
+    create role authenticated; create role anon; create role service_role;
     create schema auth;
     create table auth.users (id uuid primary key, email text, raw_user_meta_data jsonb default '{}'::jsonb);
     create function auth.uid() returns uuid language sql stable as
@@ -27,16 +27,21 @@ beforeAll(async () => {
     create table storage.buckets (id text primary key, name text not null, public boolean default false,
       file_size_limit bigint, allowed_mime_types text[]);
     create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text references storage.buckets(id),
-      name text not null, owner uuid default auth.uid());
+      name text not null, owner uuid default auth.uid(), created_at timestamptz default now());
     alter table storage.objects enable row level security;
     create function storage.foldername(name text) returns text[] language sql immutable as
       $$ select (string_to_array(name, '/'))[1:array_length(string_to_array(name, '/'), 1) - 1] $$;
   `);
+  // Permissões padrão do Supabase: tudo que as migrations criarem nasce liberado para anon, authenticated e
+  // service_role (a RLS e os "revoke" das migrations é que fecham). Assim os testes enxergam os revoke de verdade.
+  await db.exec(`grant usage on schema public to authenticated, anon, service_role;
+    alter default privileges in schema public grant all on tables to authenticated, anon, service_role;
+    alter default privileges in schema public grant all on sequences to authenticated, anon, service_role;
+    alter default privileges in schema public grant execute on functions to authenticated, anon, service_role;`);
   // Aplica TODAS as migrations em ordem, como o scripts/migrar.sh faz no Supabase.
   const dir = join(__dirname, "../supabase/migrations");
   for (const f of readdirSync(dir).filter((n) => /^\d{4}\.sql$/.test(n)).sort()) await db.exec(readFileSync(join(dir, f), "utf8"));
-  await db.exec(`grant usage on schema public to authenticated; grant all on all tables in schema public to authenticated;
-    grant usage on schema auth to authenticated;
+  await db.exec(`grant usage on schema auth to authenticated;
     grant usage on schema storage to authenticated; grant all on all tables in schema storage to authenticated;`);
   await db.exec(`
     insert into auth.users (id, email, raw_user_meta_data) values
@@ -131,6 +136,8 @@ describe("chamadas em grupo (0002)", () => {
 
   it("a migration 0002 pode ser aplicada de novo sem erro (idempotente)", async () => {
     await db.exec(readFileSync(join(__dirname, "../supabase/migrations/0002.sql"), "utf8"));
+    // A 0013 substitui policies da 0002: reaplica para o banco voltar ao estado atual.
+    await db.exec(readFileSync(join(__dirname, "../supabase/migrations/0013.sql"), "utf8"));
   });
 
   it("só convida quando a chamada está ativa", async () => {
@@ -347,11 +354,12 @@ describe("Reino do Junto (0007)", () => {
   });
 
   it("usuário logado não lê nem grava nada do Reino (só o servidor, com a chave de serviço)", async () => {
+    // Sem privilégio nenhum (revoke), além da RLS sem policies: o navegador recebe "permission denied".
     for (const t of TABELAS) {
-      expect((await as(LUCAS, () => db.query(`select * from ${t}`)) as { rows: unknown[] }).rows).toHaveLength(0);
+      await expect(as(LUCAS, () => db.query(`select * from ${t}`)), t).rejects.toThrow(/permission denied/);
     }
     await expect(as(LUCAS, () => db.query(`insert into reino_ocorrencias (tipo, mensagem) values ('teste', 'invasão')`))).rejects.toThrow();
-    await expect(as(LUCAS, () => db.query(`update reino_config set max_agentes_simultaneos = 6`))).resolves.toMatchObject({ affectedRows: 0 });
+    await expect(as(LUCAS, () => db.query(`update reino_config set max_agentes_simultaneos = 6`))).rejects.toThrow(/permission denied/);
     expect((await db.query<{ m: number }>(`select max_agentes_simultaneos m from reino_config`)).rows[0].m).toBe(2);
   });
 
@@ -391,11 +399,11 @@ describe("Reino: motor ligado para todos (0008)", () => {
 
 describe("Reino: alterações de código (0009)", () => {
   it("fica fechada para o navegador, valida a branch e é idempotente", async () => {
-    expect(((await as(LUCAS, () => db.query("select * from reino_alteracoes"))) as { rows: unknown[] }).rows).toHaveLength(0);
+    await expect(as(LUCAS, () => db.query("select * from reino_alteracoes"))).rejects.toThrow(/permission denied/);
     const f = (await db.query<{ id: string }>("select id from reino_funcionarios where slug = 'hefesto'")).rows[0].id;
     await expect(db.query(`insert into reino_alteracoes (funcionario_id, titulo, branch_base) values ('${f}', 'x', 'main')`)).rejects.toThrow();
     await db.query(`insert into reino_alteracoes (funcionario_id, titulo, branch_base, arquivos) values ('${f}', 'x', 's5_novembro', '[{"caminho":"a.ts","conteudo":"x"}]')`);
-    await expect(as(LUCAS, () => db.query(`update reino_alteracoes set status = 'integrada'`))).resolves.toMatchObject({ affectedRows: 0 });
+    await expect(as(LUCAS, () => db.query(`update reino_alteracoes set status = 'integrada'`))).rejects.toThrow(/permission denied/);
     await db.exec(readFileSync(join(__dirname, "../supabase/migrations/0009.sql"), "utf8"));
   });
 });
@@ -540,5 +548,127 @@ describe("apagar, editar e fotos nas mensagens (0012)", () => {
 
   it("a migration 0012 pode ser aplicada de novo sem erro", async () => {
     await db.exec(readFileSync(join(__dirname, "../supabase/migrations/0012.sql"), "utf8"));
+  });
+});
+
+describe("segurança (0013)", () => {
+  const CAIO = "00000000-0000-0000-0000-000000001301";
+  const DORA = "00000000-0000-0000-0000-000000001302";
+  const ENZO = "00000000-0000-0000-0000-000000001303";
+  const FABI = "00000000-0000-0000-0000-000000001304";
+  const GUTO = "00000000-0000-0000-0000-000000001305";
+  let conv = "", antiga = "";
+  type Linhas<T> = { rows: T[] };
+  const q = async <T,>(u: string, sql: string) => ((await as(u, () => db.query<T>(sql))) as Linhas<T>).rows;
+
+  it("prepara dois amigos com conversa e um terceiro", async () => {
+    // Blocos anteriores reaplicam migrations antigas; no banco real a ordem é sempre crescente.
+    await db.exec(readFileSync(join(__dirname, "../supabase/migrations/0013.sql"), "utf8"));
+    await db.exec(`insert into auth.users (id, email, raw_user_meta_data) values
+      ('${CAIO}', 'caio@x.com', '{"username":"caio","display_name":"Caio","primary_language":"pt"}'),
+      ('${DORA}', 'dora@x.com', '{"username":"dora","display_name":"Dora","primary_language":"es"}'),
+      ('${ENZO}', 'enzo@x.com', '{"username":"enzo","display_name":"Enzo","primary_language":"en"}'),
+      ('${FABI}', 'fabi@x.com', '{"username":"fabi","display_name":"Fabi","primary_language":"fr"}'),
+      ('${GUTO}', 'guto@x.com', '{"username":"guto","display_name":"Guto","primary_language":"de"}');
+      insert into friendships (requester_id, addressee_id, status) values ('${CAIO}', '${DORA}', 'accepted');`);
+    conv = (await q<{ start_conversation: string }>(CAIO, `select start_conversation('${DORA}')`))[0].start_conversation;
+    antiga = (await q<{ id: string }>(CAIO, `insert into messages (conversation_id, sender_id, original_text, original_language) values ('${conv}','${CAIO}','Oi Dora','pt') returning id`))[0].id;
+    expect(antiga).toBeTruthy();
+  });
+
+  it("datas, código do convite e estado da mensagem são do servidor, não do navegador", async () => {
+    const m = (await q<{ id: string }>(CAIO, `insert into messages (conversation_id, sender_id, original_text, original_language, created_at, deleted_at, edited_at)
+      values ('${conv}','${CAIO}','do passado','pt','2000-01-01','2000-01-01','2000-01-01') returning id`))[0];
+    const r = (await db.query<{ antiga: boolean; deleted_at: string | null; edited_at: string | null }>(
+      `select created_at < now() - interval '1 minute' antiga, deleted_at, edited_at from messages where id = '${m.id}'`)).rows[0];
+    expect(r).toEqual({ antiga: false, deleted_at: null, edited_at: null });
+    const c = (await q<{ code: string; eterno: boolean }>(CAIO, `insert into invites (inviter_id, code, expires_at) values ('${CAIO}', 'abc', '2999-01-01')
+      returning code, expires_at > now() + interval '8 days' eterno`))[0];
+    expect(c.code).toMatch(/^[0-9a-f]{18}$/);
+    expect(c.eterno).toBe(false);
+  });
+
+  it("ninguém consulta amizade ou bloqueio de outras pessoas; só os próprios", async () => {
+    await expect(as(CAIO, () => db.query(`select are_friends('${LUCAS}', '${MARIA}')`))).rejects.toThrow(/permission denied/);
+    await expect(as(CAIO, () => db.query(`select is_blocked_between('${LUCAS}', '${MARIA}')`))).rejects.toThrow(/permission denied/);
+    expect((await q<{ a: boolean }>(CAIO, `select amigo_meu('${DORA}') a`))[0].a).toBe(true);
+    expect((await q<{ a: boolean }>(CAIO, `select amigo_meu('${ENZO}') a`))[0].a).toBe(false);
+    expect(await q(CAIO, `select id from profiles where id = '${DORA}'`)).toHaveLength(1);
+  });
+
+  it("cor do avatar só aceita #RRGGBB (nada de url() rastreando quem vê)", async () => {
+    await expect(as(CAIO, () => db.query(`update profiles set avatar_color = 'url(https://mal.example/p.gif)' where id = '${CAIO}'`))).rejects.toThrow();
+    await as(CAIO, () => db.query(`update profiles set avatar_color = '#2F9E8F' where id = '${CAIO}'`));
+    expect((await db.query<{ c: string }>(`select avatar_color c from profiles where id = '${CAIO}'`)).rows[0].c).toBe("#2F9E8F");
+  });
+
+  it("maioridade e data do aceite: só a própria pessoa vê", async () => {
+    await expect(as(CAIO, () => db.query(`select maior_de_idade from profiles where id = '${DORA}'`))).rejects.toThrow(/permission denied/);
+    await expect(as(CAIO, () => db.query(`select * from profiles`))).rejects.toThrow(/permission denied/);
+    const eu = (await q<{ p: Record<string, unknown> }>(CAIO, `select meu_perfil() p`))[0].p;
+    expect(eu).toMatchObject({ id: CAIO, username: "caio" });
+    expect(eu).toHaveProperty("maior_de_idade");
+  });
+
+  it("chamada em grupo: no máximo 2 convidados, mesmo com pedidos ao mesmo tempo", async () => {
+    const call = (await db.query<{ id: string }>(`insert into calls (conversation_id, caller_id, callee_id, status) values ('${conv}', '${CAIO}', '${DORA}', 'active') returning id`)).rows[0].id;
+    await db.query(`insert into call_invites (call_id, user_id, invited_by) values ('${call}', '${ENZO}', '${CAIO}'), ('${call}', '${FABI}', '${CAIO}')`);
+    await expect(db.query(`insert into call_invites (call_id, user_id, invited_by) values ('${call}', '${GUTO}', '${CAIO}')`)).rejects.toThrow(/chamada_cheia/);
+  });
+
+  it("com bloqueio na conversa, a mensagem antiga pode ser apagada mas não editada", async () => {
+    await as(DORA, () => db.query(`insert into blocks (blocker_id, blocked_id) values ('${DORA}', '${CAIO}')`));
+    await expect(as(CAIO, () => db.query(`update messages set original_text = 'mudei' where id = '${antiga}'`))).rejects.toThrow(/bloqueado/);
+    await as(CAIO, () => db.query(`update messages set deleted_at = now() where id = '${antiga}'`));
+    expect((await db.query<{ t: string }>(`select original_text t from messages where id = '${antiga}'`)).rows[0].t).toBe("");
+  });
+
+  it("tradução que chega depois de a mensagem ser apagada é descartada", async () => {
+    await db.query(`insert into message_translations (message_id, target_language, translated_text, provider) values ('${antiga}', 'es', 'Hola Dora', 'teste')`);
+    expect((await db.query(`select 1 from message_translations where message_id = '${antiga}'`)).rows).toHaveLength(0);
+  });
+
+  it("cotas: janela do limitador fora da lista não grava nada; denúncias até 30 por dia", async () => {
+    const r = (await q<{ r: { ok: boolean } }>(CAIO, `select rate_limit_hit('translate', 10, 7) r`))[0].r;
+    expect(r.ok).toBe(false);
+    expect((await db.query(`select 1 from rate_limit_hits where user_id = '${CAIO}' and bucket = 'translate'`)).rows).toHaveLength(0);
+    await db.exec(`insert into reports (reporter_id, reported_id, reason) select '${ENZO}', '${CAIO}', 'spam' from generate_series(1, 30)`);
+    await expect(as(ENZO, () => db.query(`insert into reports (reporter_id, reported_id, reason) values ('${ENZO}', '${CAIO}', 'spam')`))).rejects.toThrow();
+  });
+
+  it("foto usada numa mensagem não pode ser apagada e reenviada com o mesmo nome", async () => {
+    const foto = `${ENZO}/f0t0.jpg`;
+    await db.exec(`insert into friendships (requester_id, addressee_id, status) values ('${ENZO}', '${CAIO}', 'accepted')`);
+    await db.exec(`delete from blocks where blocker_id = '${DORA}'`);
+    const c2 = (await q<{ start_conversation: string }>(ENZO, `select start_conversation('${CAIO}')`))[0].start_conversation;
+    await as(ENZO, () => db.query(`insert into storage.objects (bucket_id, name) values ('fotos-chat', '${foto}')`));
+    await as(ENZO, () => db.query(`insert into messages (conversation_id, sender_id, original_text, original_language, image_path) values ('${c2}', '${ENZO}', '', 'en', '${foto}')`));
+    await as(ENZO, () => db.query(`delete from storage.objects where name = '${foto}'`));
+    await expect(as(ENZO, () => db.query(`insert into storage.objects (bucket_id, name) values ('fotos-chat', '${foto}')`))).rejects.toThrow();
+  });
+
+  it("nenhuma função do banco roda para visitante sem login", async () => {
+    // Vale para as migrations futuras também: função nova precisa de "revoke execute ... from public, anon".
+    const abertas = await db.query<{ f: string }>(`select p.oid::regprocedure::text f from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = 'public' and has_function_privilege('anon', p.oid, 'execute')`);
+    expect(abertas.rows.map((r) => r.f)).toEqual([]);
+    expect((await db.query<{ a: boolean }>(`select has_function_privilege('authenticated', 'public.start_conversation(uuid)', 'execute') a`)).rows[0].a).toBe(true);
+  });
+
+  it("funções de gatilho não podem ser chamadas pela API, mas os gatilhos continuam disparando (0014)", async () => {
+    await db.exec(readFileSync(join(__dirname, "../supabase/migrations/0014.sql"), "utf8"));
+    const abertas = await db.query<{ f: string }>(`select p.oid::regprocedure::text f from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = 'public' and pg_get_function_result(p.oid) in ('trigger', 'event_trigger') and has_function_privilege('authenticated', p.oid, 'execute')`);
+    expect(abertas.rows.map((r) => r.f)).toEqual([]);
+    await expect(as(CAIO, () => db.query("select public.touch_conversation()"))).rejects.toThrow(/permission denied/);
+    // Os gatilhos seguem valendo para quem está logado: data forçada pelo servidor numa mensagem nova.
+    const m = (await q<{ antiga: boolean }>(ENZO, `insert into messages (conversation_id, sender_id, original_text, original_language, created_at)
+      select conversation_id, '${ENZO}', 'depois da 0014', 'en', '2000-01-01' from conversation_members where user_id = '${ENZO}' limit 1
+      returning created_at < now() - interval '1 minute' antiga`))[0];
+    expect(m.antiga).toBe(false);
+  });
+
+  it("a migration 0013 pode ser aplicada de novo sem erro", async () => {
+    await db.exec(readFileSync(join(__dirname, "../supabase/migrations/0013.sql"), "utf8"));
   });
 });

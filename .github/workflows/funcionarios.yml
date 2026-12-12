@@ -2,8 +2,9 @@
 # do PRINCIPAL), roda typecheck, testes e build numa branch de trabalho e, se tudo passar, integra na branch da semana.
 # Nunca toca na main: a publicação continua sendo a consolidação com o Lucas.
 #
-# Isolamento: o código escrito pelo funcionário roda só no job 2, que não recebe a URL do banco nem
-# credenciais persistidas do git; o token do GitHub só aparece nos passos de push e pull request.
+# Isolamento: o código escrito pelo funcionário roda só no job 2, que não tem permissão de escrita, nem a URL do
+# banco, nem credenciais do git. O job 3, o único que escreve, não roda nada do repositório: aplica o patch guardado
+# antes de o código rodar, recusa .github/, .git/ e .env*, e abre o pull request para a branch da semana.
 name: Funcionários
 
 on:
@@ -23,6 +24,10 @@ permissions:
 concurrency:
   group: funcionarios
   cancel-in-progress: false
+
+env:
+  # Conexão com o banco sempre criptografada (o psql recusa conexão sem SSL).
+  PGSSLMODE: require
 
 jobs:
   pegar:
@@ -61,18 +66,18 @@ jobs:
           retention-days: 7
 
   aplicar:
-    name: 2. Aplicar, testar e integrar
+    name: 2. Aplicar e testar (sem permissão de escrita)
     needs: pegar
     if: needs.pegar.outputs.id != ''
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    # O código do funcionário roda aqui (npm ci, testes, build): este job só lê o repositório.
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
     outputs:
-      status: ${{ steps.fim.outputs.status }}
-      pr: ${{ steps.fim.outputs.pr }}
-      branch: ${{ steps.fim.outputs.branch }}
+      passou: ${{ steps.verificar.outcome }}
+      mudou: ${{ steps.patch.outputs.mudou }}
+      sha: ${{ steps.patch.outputs.sha }}
     env:
       NEXT_PUBLIC_SUPABASE_URL: https://exemplo.supabase.co
       NEXT_PUBLIC_SUPABASE_ANON_KEY: chave-publica-de-exemplo
@@ -90,36 +95,80 @@ jobs:
         with:
           name: alteracao
           path: ${{ runner.temp }}/entrada
-      - name: Aplicar os arquivos
-        id: aplicar
+      - name: Aplicar os arquivos e guardar o patch (antes de rodar qualquer código)
+        id: patch
         run: |
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           node scripts/aplicar-alteracoes.mjs "$RUNNER_TEMP/entrada/alteracao.json"
-          id=$(jq -r .id "$RUNNER_TEMP/entrada/alteracao.json")
-          echo "branch=reino-${id:0:8}" >> "$GITHUB_OUTPUT"
+          git add -A -- . ':!node_modules' ':!.next'
+          git diff --cached --binary --no-renames > "$RUNNER_TEMP/mudanca.patch"
+          if [ -s "$RUNNER_TEMP/mudanca.patch" ]; then echo "mudou=sim" >> "$GITHUB_OUTPUT"; else echo "mudou=nao" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/upload-artifact@v4
+        if: steps.patch.outputs.mudou == 'sim'
+        with:
+          name: mudanca
+          path: ${{ runner.temp }}/mudanca.patch
+          retention-days: 7
       - name: Verificar (typecheck, testes e build)
         id: verificar
+        if: steps.patch.outputs.mudou == 'sim'
         continue-on-error: true
         run: |
           set -o pipefail
           { npm ci && bash scripts/migrar.sh --verificar && npm run typecheck && npm test && npm run build; } 2>&1 | tee "$RUNNER_TEMP/verificacao.log"
+
+  integrar:
+    name: 3. Integrar na branch da semana
+    needs: [pegar, aplicar]
+    if: needs.aplicar.outputs.mudou == 'sim'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Só este job escreve no repositório, e ele não roda nada do repositório: aplica o patch guardado no job 2
+    # (feito antes de o código do funcionário rodar), confere os caminhos e abre o pull request.
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      status: ${{ steps.fim.outputs.status }}
+      pr: ${{ steps.fim.outputs.pr }}
+      branch: ${{ steps.fim.outputs.branch }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.aplicar.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: alteracao
+          path: ${{ runner.temp }}/entrada
+      - uses: actions/download-artifact@v4
+        with:
+          name: mudanca
+          path: ${{ runner.temp }}/entrada
+      - name: Conferir e aplicar o patch
+        run: |
+          P="$RUNNER_TEMP/entrada/mudanca.patch"
+          # Nunca workflows, a pasta .git nem arquivos de segredos (.env*), mesmo que o patch tente.
+          if git apply --numstat "$P" | cut -f3- | grep -Eq '^"?(\.github/|\.git/)|(^|/)\.env'; then
+            echo "Patch mexe em caminho proibido."; exit 1
+          fi
+          git apply --index --binary "$P"
       - name: Commit, push e pull request
         id: fim
         env:
           GH_TOKEN: ${{ github.token }}
-          BRANCH: ${{ steps.aplicar.outputs.branch }}
           BASE: ${{ needs.pegar.outputs.base }}
-          PASSOU: ${{ steps.verificar.outcome }}
+          PASSOU: ${{ needs.aplicar.outputs.passou }}
         run: |
           A="$RUNNER_TEMP/entrada/alteracao.json"
           autor=$(jq -r .autor "$A"); titulo=$(jq -r .titulo "$A"); id=$(jq -r .id "$A")
+          BRANCH="reino-${id:0:8}"
           echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
           git config user.name "$autor (Reino do Junto)"
           git config user.email "reino-do-junto@users.noreply.github.com"
-          git checkout -b "$BRANCH"
-          git add -A -- . ':!node_modules' ':!.next'
-          if git diff --cached --quiet; then echo "status=sem_mudancas" >> "$GITHUB_OUTPUT"; exit 0; fi
-          git commit -q -m "$titulo" -m "Feito por $autor no Reino do Junto (alteração $id)."
-          git push -q "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/$BRANCH"
+          git checkout -q -b "$BRANCH"
+          git -c core.hooksPath=/dev/null commit -q -m "$titulo" -m "Feito por $autor no Reino do Junto (alteração $id)."
+          git -c core.hooksPath=/dev/null push -q "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/$BRANCH"
           if [ "$PASSOU" = "success" ]; then resultado="Typecheck, testes e build passaram."; else resultado="As verificações falharam: veja o log do workflow Funcionários."; fi
           corpo=$(jq -n --arg t "$titulo" --arg a "$autor" --arg r "$resultado" --arg run "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
             '"Alteração feita por **\($a)** no Reino do Junto.\n\n\($r)\n\nExecução: \($run)"')
@@ -135,8 +184,8 @@ jobs:
           echo "### $autor integrou: $titulo ($url)" >> "$GITHUB_STEP_SUMMARY"
 
   reportar:
-    name: 3. Contar ao Reino
-    needs: [pegar, aplicar]
+    name: 4. Contar ao Reino
+    needs: [pegar, aplicar, integrar]
     if: always() && needs.pegar.outputs.id != ''
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -145,9 +194,9 @@ jobs:
         env:
           DATABASE_URL: ${{ inputs.banco == 'teste' && secrets.SUPABASE_DB_URL_TESTE || secrets.SUPABASE_DB_URL_PRINCIPAL }}
           ID: ${{ needs.pegar.outputs.id }}
-          STATUS: ${{ needs.aplicar.outputs.status }}
-          PR: ${{ needs.aplicar.outputs.pr }}
-          BRANCH: ${{ needs.aplicar.outputs.branch }}
+          STATUS: ${{ needs.aplicar.outputs.mudou == 'nao' && 'sem_mudancas' || needs.integrar.outputs.status }}
+          PR: ${{ needs.integrar.outputs.pr }}
+          BRANCH: ${{ needs.integrar.outputs.branch }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           case "$STATUS" in

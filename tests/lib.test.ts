@@ -526,6 +526,8 @@ describe("foto de perfil", () => {
     expect(CORES_AVATAR).toContain(corDoAvatar("#8263DC"));
     expect(CORES_AVATAR).toContain(corDoAvatar("#1f3a5f"));
     expect(corDoAvatar(null)).toBe(COR_AVATAR_PADRAO);
+    expect(corDoAvatar("url(https://mal.example/p.gif)")).toBe(COR_AVATAR_PADRAO);
+    expect(corDoAvatar("red; background-image: url(x)")).toBe(COR_AVATAR_PADRAO);
   });
 });
 
@@ -563,15 +565,11 @@ describe("LGPD", () => {
     expect(precisaAceitar(null)).toBe(true);
     expect(precisaAceitar("2020-01-01")).toBe(true);
   });
-  it("excluir conta exige a palavra de confirmação e pedido do próprio site", async () => {
-    const { confirmacaoValida, mesmaOrigem } = await import("../src/lib/privacidade");
+  it("excluir conta exige a palavra de confirmação", async () => {
+    const { confirmacaoValida } = await import("../src/lib/privacidade");
     expect(confirmacaoValida(" excluir ")).toBe(true);
     expect(confirmacaoValida("sim")).toBe(false);
     expect(confirmacaoValida(undefined)).toBe(false);
-    expect(mesmaOrigem("https://junto-omega.vercel.app", "junto-omega.vercel.app")).toBe(true);
-    expect(mesmaOrigem("https://mal.example", "junto-omega.vercel.app")).toBe(false);
-    expect(mesmaOrigem("lixo", "junto-omega.vercel.app")).toBe(false);
-    expect(mesmaOrigem(null, "junto-omega.vercel.app")).toBe(true);
   });
   it("tipos de pedido batem com a constraint do banco", async () => {
     const { TIPOS_PEDIDO } = await import("../src/lib/privacidade");
@@ -716,7 +714,7 @@ describe("mensagens: apagar, editar, fotos e emojis", () => {
   it("foto do chat: caminho na pasta de quem envia e tamanho reduzido sem aumentar", async () => {
     const { novoCaminhoFotoChat, tamanhoReduzido } = await import("../src/lib/fotos-chat");
     const id = "0f8fad5b-d9cb-469f-a165-70867728950e";
-    expect(novoCaminhoFotoChat(id, "11111111-2222-3333-4444-555555555555")).toMatch(new RegExp(`^${id}/[a-z0-9]{1,40}\.jpg$`));
+    expect(novoCaminhoFotoChat(id, "11111111-2222-3333-4444-555555555555")).toMatch(new RegExp(`^${id}/[a-z0-9]{1,40}\\.jpg$`));
     expect(tamanhoReduzido(4000, 3000)).toEqual({ w: 1600, h: 1200 });
     expect(tamanhoReduzido(800, 600)).toEqual({ w: 800, h: 600 });
     expect(tamanhoReduzido(1000, 5000)).toEqual({ w: 320, h: 1600 });
