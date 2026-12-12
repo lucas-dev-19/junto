@@ -14,13 +14,15 @@ async function supabaseReachable(): Promise<boolean> {
 
 /**
  * Saúde do sistema, para monitor externo (UptimeRobot, Better Stack…): 200 = tudo certo, 503 = banco inalcançável.
- * Público: só diz se o banco responde. Não revela quais chaves estão configuradas.
+ * Público: só diz se o banco responde e qual commit está no ar (o repositório é público). Não revela quais chaves estão configuradas.
+ * O workflow Publicar usa `versao` para saber quando a publicação nova entrou no ar.
  */
 export async function GET() {
   const database = await supabaseReachable();
   const body = {
     ok: database,
     checks: { database },
+    versao: process.env.VERCEL_GIT_COMMIT_SHA ?? null,
     time: new Date().toISOString(),
   };
   return NextResponse.json(body, { status: database ? 200 : 503, headers: { "Cache-Control": "no-store" } });

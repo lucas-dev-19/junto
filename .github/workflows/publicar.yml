@@ -130,16 +130,16 @@ jobs:
         run: |
           if [ -z "$GANCHO" ]; then echo "::error::Falta o segredo VERCEL_DEPLOY_HOOK (rode npm run publicar:configurar)."; exit 1; fi
           SITE="${SITE:-https://junto-omega.vercel.app}"
-          # O Next.js escreve a identificação da versão no começo de cada página: <!--ID-->
-          versao() { curl -fsS --max-time 20 "$SITE/login?v=$RANDOM" 2>/dev/null | head -c 300 | sed -nE 's/^<!DOCTYPE html><!--([^-]+)-->.*/\1/p'; }
+          # /api/health informa o commit que está no ar (VERCEL_GIT_COMMIT_SHA). Espera até ser o desta publicação.
+          versao() { curl -sS --max-time 20 "$SITE/api/health?v=$RANDOM" 2>/dev/null | sed -nE 's/.*"versao":"([0-9a-f]+)".*/\1/p'; }
           antes=$(versao || true)
-          echo "Versão no ar antes: ${antes:-desconhecida}"
+          echo "Versão no ar antes: ${antes:-desconhecida}. Esperada: $GITHUB_SHA"
           curl -fsS -X POST "$GANCHO" > /dev/null
           echo "Publicação pedida à Vercel. Esperando a versão nova entrar no ar…"
           for i in $(seq 1 60); do
             sleep 15
             agora=$(versao || true)
-            if [ -n "$agora" ] && [ "$agora" != "$antes" ]; then
+            if [ "$agora" = "$GITHUB_SHA" ]; then
               echo "Versão nova no ar: $agora"
               curl -fsS --max-time 20 "$SITE/api/health"; echo
               echo "### Site publicado: $SITE (versão $agora)" >> "$GITHUB_STEP_SUMMARY"
