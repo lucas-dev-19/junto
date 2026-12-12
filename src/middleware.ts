@@ -1,7 +1,9 @@
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
+import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { NextResponse, type NextRequest } from "next/server";
 import { HEADER_CAMINHO, HEADER_USUARIO } from "@/lib/usuario-header";
 import { HEADER_NONCE, novoNonce, politicaDeSeguranca } from "@/lib/seguranca";
+import { destinoDepoisDoLogin } from "@/lib/redirect";
 
 // /privacidade (e /privacidade/aceitar) abre sem login: a política precisa ser lida antes do cadastro. A tela de aceite confere o login sozinha.
 // /apresentacao e /termos são as páginas públicas do site (a apresentação aparece em "/" para quem não entrou).
@@ -28,7 +30,13 @@ export async function middleware(req: NextRequest) {
       },
     },
   });
-  const { data: { user } } = await supabase.auth.getUser();
+  // Falha de rede com o Supabase não é "sem login": tenta de novo (2 vezes, em menos de 1 s) antes de tratar a pessoa
+  // como visitante. Antes, uma oscilação de rede mandava quem estava entrando numa chamada para a tela de login.
+  let { data: { user }, error: erroLogin } = await supabase.auth.getUser();
+  for (let i = 0; !user && erroLogin && isAuthRetryableFetchError(erroLogin) && i < 2; i++) {
+    await new Promise((r) => setTimeout(r, 250 * (i + 1)));
+    ({ data: { user }, error: erroLogin } = await supabase.auth.getUser());
+  }
   const path = req.nextUrl.pathname;
   const isPublic = [...PUBLIC, ...PUBLICO_EM_DESENVOLVIMENTO].some((p) => path.startsWith(p));
   const nonce = novoNonce();
@@ -60,10 +68,9 @@ export async function middleware(req: NextRequest) {
     url.searchParams.set("next", path);
     return finalizar(NextResponse.redirect(url));
   }
+  // Já entrou: volta para onde ia (next), só se for caminho deste site; senão, o início.
   if (user && (path === "/login" || path === "/cadastro")) {
-    const url = req.nextUrl.clone();
-    url.pathname = "/"; url.search = "";
-    return finalizar(NextResponse.redirect(url));
+    return finalizar(NextResponse.redirect(new URL(destinoDepoisDoLogin(req.nextUrl.searchParams.get("next")), req.url)));
   }
   return finalizar(NextResponse.next({ request: { headers } }));
 }

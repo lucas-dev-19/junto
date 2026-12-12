@@ -10,7 +10,7 @@ import { TranslationUnavailableError } from "@/lib/translation/types";
 import { nextPhase } from "@/lib/call-state";
 import { bestGrid, isSpeaking, languageLine, MAX_CALL_PARTICIPANTS, shouldOffer, uiScale, videoBitrateFor } from "@/lib/call-room";
 import { limitHit } from "@/lib/rate-limit";
-import { caminhoInterno } from "@/lib/redirect";
+import { caminhoInterno, destinoDepoisDoLogin } from "@/lib/redirect";
 import { cameraErrorMessage, MAX_VIDEO_BITRATE, parseCameraSignal, VIDEO_CONSTRAINTS } from "@/lib/call-media";
 
 describe("validação", () => {
@@ -469,6 +469,14 @@ describe("negociação do vídeo (regressão: quem atende não enviava vídeo)",
 });
 
 describe("redirecionamento seguro depois do login", () => {
+  it("quem já entrou volta para onde ia, nunca para o login nem para outro site", () => {
+    expect(destinoDepoisDoLogin("/chamada/abc?video=1")).toBe("/chamada/abc?video=1");
+    expect(destinoDepoisDoLogin(null)).toBe("/");
+    expect(destinoDepoisDoLogin("//evil.com")).toBe("/");
+    expect(destinoDepoisDoLogin("/login?next=/login")).toBe("/");
+    expect(destinoDepoisDoLogin("/cadastro#x")).toBe("/");
+  });
+
   it("aceita caminhos do próprio site e recusa qualquer outro site", () => {
     expect(caminhoInterno("/c/123?x=1#y")).toBe("/c/123?x=1#y");
     expect(caminhoInterno("/redefinir-senha")).toBe("/redefinir-senha");
