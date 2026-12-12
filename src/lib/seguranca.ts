@@ -26,7 +26,7 @@ function origem(url: string | undefined): string | null {
  * - connect-src Supabase (https e wss) e Google Gemini (a voz vai direto do navegador, com token efêmero);
  * - em desenvolvimento: 'unsafe-eval' e ws: para o recarregamento automático do Next.
  */
-export function politicaDeSeguranca({ nonce, supabaseUrl, desenvolvimento = false }: { nonce: string; supabaseUrl?: string; desenvolvimento?: boolean }): string {
+export function politicaDeSeguranca({ nonce, supabaseUrl, desenvolvimento = false, https = true }: { nonce: string; supabaseUrl?: string; desenvolvimento?: boolean; https?: boolean }): string {
   const supabase = origem(supabaseUrl);
   const supabaseWs = supabase?.replace(/^http/, "ws");
   const gemini = "https://generativelanguage.googleapis.com wss://generativelanguage.googleapis.com";
@@ -46,7 +46,8 @@ export function politicaDeSeguranca({ nonce, supabaseUrl, desenvolvimento = fals
     ["form-action", "'self'"],
     ["frame-ancestors", "'none'"],
   ];
-  if (!desenvolvimento) diretivas.push(["upgrade-insecure-requests"]);
+  // Só no site em https: no build de produção rodando em http://localhost (npm run publico), forçar https quebrava a navegação.
+  if (!desenvolvimento && https) diretivas.push(["upgrade-insecure-requests"]);
   return diretivas.map((d) => d.join(" ")).join("; ");
 }
 

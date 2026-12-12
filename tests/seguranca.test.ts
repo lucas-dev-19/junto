@@ -31,6 +31,11 @@ describe("Content-Security-Policy", () => {
     expect(csp).not.toMatch(/\*/);
   });
 
+  it("no build de produção em http://localhost não força https (o site publicado continua forçando)", () => {
+    expect(politicaDeSeguranca({ nonce: "n", https: false })).not.toContain("upgrade-insecure-requests");
+    expect(politicaDeSeguranca({ nonce: "n" })).toContain("upgrade-insecure-requests");
+  });
+
   it("em desenvolvimento libera eval e o websocket do recarregamento, e não força https", () => {
     const dev = politicaDeSeguranca({ nonce: "n", supabaseUrl: "https://projeto.supabase.co", desenvolvimento: true });
     expect(diretiva(dev, "script-src")).toContain("'unsafe-eval'");

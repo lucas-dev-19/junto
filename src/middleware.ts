@@ -32,7 +32,7 @@ export async function middleware(req: NextRequest) {
   const path = req.nextUrl.pathname;
   const isPublic = [...PUBLIC, ...PUBLICO_EM_DESENVOLVIMENTO].some((p) => path.startsWith(p));
   const nonce = novoNonce();
-  const csp = politicaDeSeguranca({ nonce, supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL, desenvolvimento: process.env.NODE_ENV !== "production" });
+  const csp = politicaDeSeguranca({ nonce, supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL, desenvolvimento: process.env.NODE_ENV !== "production", https: req.nextUrl.protocol === "https:" || req.headers.get("x-forwarded-proto") === "https" });
   const finalizar = (res: NextResponse) => {
     novosCookies.forEach(({ name, value, options }) => res.cookies.set(name, value, options));
     res.headers.set("Content-Security-Policy", csp);
