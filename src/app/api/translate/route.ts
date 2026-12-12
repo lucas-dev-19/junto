@@ -1,10 +1,12 @@
 import { NextResponse } from "next/server";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { translateRequestSchema } from "@/lib/validation";
+import { pedidoDoProprioSite } from "@/lib/seguranca";
 import { LIMITE_DIARIO, limitHit, UM_DIA } from "@/lib/rate-limit";
 import { getTextProvider, TranslationUnavailableError, type TranslationErrorReason } from "@/lib/translation";
 
 export async function POST(req: Request) {
+  if (!pedidoDoProprioSite(req.headers)) return NextResponse.json({ error: "forbidden" }, { status: 403 });
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });

@@ -15,8 +15,9 @@ const COR_ANTIGA: Record<string, string> = {
   // segunda versão sálvia e marinho (até 06/12/2026)
   "#2B4A6F": "#5B4FE0", "#3F6E9E": "#3B82C4", "#4E7454": "#2F9E8F", "#6F9A75": "#E0674A", "#5D6B80": "#8E4FB8",
 };
+/** Só cor #RRGGBB vai para o style: qualquer outro texto (ex.: url(...) rastreando quem vê) vira a cor padrão. */
 export function corDoAvatar(color: string | null | undefined): string {
-  if (!color) return COR_AVATAR_PADRAO;
+  if (!color || !/^#[0-9A-Fa-f]{6}$/.test(color)) return COR_AVATAR_PADRAO;
   return COR_ANTIGA[color.toUpperCase()] ?? color;
 }
 

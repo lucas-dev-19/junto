@@ -119,6 +119,10 @@ Na dúvida se algo custa, pergunte antes de fazer.
 - O repositório é público: nada secreto pode entrar em código, teste, documentação, issue ou descrição de PR.
 - Nunca use o prefixo `NEXT_PUBLIC_` em segredo. Esse prefixo envia o valor para o navegador.
 - Nunca faça commit de `.env`, `.env.local` ou de qualquer `.env.*`; só `.env.example` entra no Git.
+- Content-Security-Policy com nonce, gerada no middleware (`src/lib/seguranca.ts`). Origem externa nova no navegador (outro serviço, CDN, imagem de fora) só funciona se entrar em `politicaDeSeguranca`, com o motivo no comentário. Script inline novo precisa do nonce (`headers().get(HEADER_NONCE)`). Nunca use `'unsafe-inline'` ou `'unsafe-eval'` em `script-src` de produção, nem ponha a CSP no `next.config.ts`.
+- Toda rota de API com login começa com `pedidoDoProprioSite(req.headers)` (CSRF). O teste `tests/seguranca.test.ts` confere.
+- Banco: toda função nova numa migration leva `revoke execute on function ... from public, anon` e `grant execute ... to authenticated` (o teste "nenhuma função do banco roda para visitante sem login" reprova se faltar). Função SECURITY DEFINER sempre com `set search_path` e usando `auth.uid()`, nunca um id que venha do navegador. Data, código ou estado que o navegador não deve escolher é definido por trigger (`forcar_campos_do_servidor`, 0013).
+- Workflow Funcionários: o código dos funcionários só roda no job sem permissão de escrita; o job que escreve não roda nada do repositório. Não junte os dois.
 - Código que lê segredo fica em rotas de API ou em `src/lib/gemini/server.ts` e `src/lib/ice.ts`. Esses arquivos nunca são importados por componente `"use client"`.
 
 ## 8. Inteligência artificial (Google Gemini)

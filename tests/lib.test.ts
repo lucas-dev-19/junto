@@ -526,6 +526,8 @@ describe("foto de perfil", () => {
     expect(CORES_AVATAR).toContain(corDoAvatar("#8263DC"));
     expect(CORES_AVATAR).toContain(corDoAvatar("#1f3a5f"));
     expect(corDoAvatar(null)).toBe(COR_AVATAR_PADRAO);
+    expect(corDoAvatar("url(https://mal.example/p.gif)")).toBe(COR_AVATAR_PADRAO);
+    expect(corDoAvatar("red; background-image: url(x)")).toBe(COR_AVATAR_PADRAO);
   });
 });
 
@@ -563,15 +565,11 @@ describe("LGPD", () => {
     expect(precisaAceitar(null)).toBe(true);
     expect(precisaAceitar("2020-01-01")).toBe(true);
   });
-  it("excluir conta exige a palavra de confirmação e pedido do próprio site", async () => {
-    const { confirmacaoValida, mesmaOrigem } = await import("../src/lib/privacidade");
+  it("excluir conta exige a palavra de confirmação", async () => {
+    const { confirmacaoValida } = await import("../src/lib/privacidade");
     expect(confirmacaoValida(" excluir ")).toBe(true);
     expect(confirmacaoValida("sim")).toBe(false);
     expect(confirmacaoValida(undefined)).toBe(false);
-    expect(mesmaOrigem("https://junto-omega.vercel.app", "junto-omega.vercel.app")).toBe(true);
-    expect(mesmaOrigem("https://mal.example", "junto-omega.vercel.app")).toBe(false);
-    expect(mesmaOrigem("lixo", "junto-omega.vercel.app")).toBe(false);
-    expect(mesmaOrigem(null, "junto-omega.vercel.app")).toBe(true);
   });
   it("tipos de pedido batem com a constraint do banco", async () => {
     const { TIPOS_PEDIDO } = await import("../src/lib/privacidade");

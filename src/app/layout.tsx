@@ -1,4 +1,6 @@
 import type { Metadata, Viewport } from "next";
+import { headers } from "next/headers";
+import { HEADER_NONCE } from "@/lib/seguranca";
 import { SCRIPT_TEMA } from "@/lib/tema";
 import { IMAGEM_COMPARTILHAR, openGraph, SITE_DESCRICAO, SITE_NOME, SITE_TITULO, SITE_URL, VERIFICACAO_GOOGLE } from "@/lib/site";
 import "./globals.css";
@@ -23,11 +25,13 @@ export const viewport: Viewport = {
   themeColor: [{ media: "(prefers-color-scheme: light)", color: "#5B4FE0" }, { media: "(prefers-color-scheme: dark)", color: "#100F1D" }],
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  // Nonce da CSP (gerado pelo middleware a cada pedido): sem ele o navegador não roda o script do tema.
+  const nonce = (await headers()).get(HEADER_NONCE) ?? undefined;
   // data-tema é definido pelo script antes da hidratação: o aviso de diferença no <html> é esperado.
   return (
     <html lang="pt-BR" suppressHydrationWarning>
-      <head><script dangerouslySetInnerHTML={{ __html: SCRIPT_TEMA }} /></head>
+      <head><script nonce={nonce} dangerouslySetInnerHTML={{ __html: SCRIPT_TEMA }} /></head>
       <body>{children}</body>
     </html>
   );
