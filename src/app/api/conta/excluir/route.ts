@@ -3,7 +3,8 @@ import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { limitHit } from "@/lib/rate-limit";
 import { BUCKET_FOTOS } from "@/lib/avatar";
 import { BUCKET_FOTOS_CHAT } from "@/lib/fotos-chat";
-import { confirmacaoValida, mesmaOrigem } from "@/lib/privacidade";
+import { confirmacaoValida } from "@/lib/privacidade";
+import { pedidoDoProprioSite } from "@/lib/seguranca";
 
 /**
  * LGPD, art. 18, VI: a pessoa apaga a própria conta. Apagar o usuário do Auth apaga em cascata o perfil, as mensagens
@@ -11,7 +12,7 @@ import { confirmacaoValida, mesmaOrigem } from "@/lib/privacidade";
  * A foto de perfil e as fotos enviadas no chat ficam no Storage e são apagadas aqui antes.
  */
 export async function POST(req: Request) {
-  if (!mesmaOrigem(req.headers.get("origin"), req.headers.get("host"))) return NextResponse.json({ error: "forbidden" }, { status: 403 });
+  if (!pedidoDoProprioSite(req.headers)) return NextResponse.json({ error: "forbidden" }, { status: 403 });
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });

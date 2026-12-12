@@ -3,11 +3,13 @@ import Link from "next/link";
 import { Logo, LogoMark } from "@/components/Logo";
 import { Icone, type NomeIcone } from "@/components/Icone";
 import { LANGUAGES } from "@/lib/languages";
+import { headers } from "next/headers";
 import { dadosEstruturados, openGraph, SITE_DESCRICAO, SITE_TITULO } from "@/lib/site";
+import { HEADER_NONCE, jsonParaScript } from "@/lib/seguranca";
 
 /**
  * Página de apresentação (landing). Quem abre o domínio sem login vê esta página em "/" (o middleware reescreve
- * "/" para cá); quem está logado continua indo direto para as conversas. Página estática: só HTML e CSS, sem JS próprio.
+ * "/" para cá); quem está logado continua indo direto para as conversas. Sem JS próprio (só HTML e CSS); é gerada a cada pedido por causa do nonce da CSP.
  * Regra: só descrever o que o Junto já faz de verdade.
  */
 export const metadata: Metadata = {
@@ -39,11 +41,12 @@ const DIFERENCIAIS: { icone: NomeIcone; titulo: string; texto: string }[] = [
   { icone: "shield", titulo: "Seus dados com você", texto: "Baixe seus dados ou exclua a conta quando quiser, direto nos Ajustes." },
 ];
 
-export default function Apresentacao() {
+export default async function Apresentacao() {
+  const nonce = (await headers()).get(HEADER_NONCE) ?? undefined;
   return (
     <div className="landing min-h-screen bg-fundo text-tinta">
       {/* Dados estruturados (Schema.org): só informação verdadeira. */}
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(dadosEstruturados(LANGUAGES.map((l) => l.name))) }} />
+      <script type="application/ld+json" nonce={nonce} dangerouslySetInnerHTML={{ __html: jsonParaScript(dadosEstruturados(LANGUAGES.map((l) => l.name))) }} />
 
       <header className="sticky top-0 z-20 border-b border-marca/10 bg-fundo/85 backdrop-blur">
         <nav aria-label="Principal" className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-5 py-3">

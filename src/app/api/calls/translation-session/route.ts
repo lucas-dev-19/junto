@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { callSessionSchema } from "@/lib/validation";
+import { pedidoDoProprioSite } from "@/lib/seguranca";
 import { LIMITE_DIARIO, limitHit, UM_DIA } from "@/lib/rate-limit";
 import { classifyGeminiError, createLiveTranslationToken, getGeminiApiKey } from "@/lib/gemini/server";
 import type { TranslationErrorReason } from "@/lib/translation/errors";
@@ -16,6 +17,7 @@ const STATUS_BY_REASON: Record<TranslationErrorReason, number> = {
  * A chave permanente (GEMINI_API_KEY) nunca sai do servidor.
  */
 export async function POST(req: Request) {
+  if (!pedidoDoProprioSite(req.headers)) return NextResponse.json({ error: "forbidden" }, { status: 403 });
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
