@@ -943,3 +943,158 @@ describe("mensagens de voz (0017)", () => {
     await reaplicar("0017");
   });
 });
+
+describe("conversas em grupo (0018)", () => {
+  const RUI = "00000000-0000-0000-0000-000000001801";
+  const SOL = "00000000-0000-0000-0000-000000001802";
+  const TEO = "00000000-0000-0000-0000-000000001803";
+  const UMA = "00000000-0000-0000-0000-000000001804";
+  const VAL = "00000000-0000-0000-0000-000000001805";
+  type Linhas<T> = { rows: T[] };
+  const q = async <T,>(u: string, sql: string) => ((await as(u, () => db.query<T>(sql))) as Linhas<T>).rows;
+  const criar = async (u: string, nome: string, membros: string[]) =>
+    (await q<{ id: string }>(u, `select criar_grupo('${nome}', array[${membros.map((m) => `'${m}'`).join(",")}]::uuid[]) id`))[0].id;
+  const enviar = async (u: string, conv: string, texto: string) =>
+    (await q<{ id: string }>(u, `insert into messages (conversation_id, sender_id, original_text, original_language) values ('${conv}', '${u}', '${texto}', 'pt') returning id`))[0].id;
+  let grupo = "", antiga = "";
+
+  it("prepara o Rui, amigo de todos, e os outros sem amizade entre si", async () => {
+    await reaplicar("0013", "0014", "0015", "0016", "0017", "0018");
+    await db.exec(`insert into auth.users (id, email, raw_user_meta_data) values
+      ('${RUI}', 'rui@x.com', '{"username":"rui","display_name":"Rui","primary_language":"pt"}'),
+      ('${SOL}', 'sol@x.com', '{"username":"sol","display_name":"Sol","primary_language":"es"}'),
+      ('${TEO}', 'teo@x.com', '{"username":"teo","display_name":"Teo","primary_language":"en"}'),
+      ('${UMA}', 'uma@x.com', '{"username":"uma","display_name":"Uma","primary_language":"it"}'),
+      ('${VAL}', 'val@x.com', '{"username":"val","display_name":"Val","primary_language":"de"}');
+      insert into friendships (requester_id, addressee_id, status) values
+        ('${RUI}', '${SOL}', 'accepted'), ('${RUI}', '${TEO}', 'accepted'), ('${RUI}', '${UMA}', 'accepted'), ('${RUI}', '${VAL}', 'accepted');`);
+  });
+
+  it("criar grupo: nome de 1 a 60 caracteres e de 2 a 3 amigos", async () => {
+    await expect(criar(RUI, "  ", [SOL, TEO])).rejects.toThrow(/nome_invalido/);
+    await expect(criar(RUI, "x".repeat(61), [SOL, TEO])).rejects.toThrow(/nome_invalido/);
+    await expect(criar(RUI, "Viagem", [SOL])).rejects.toThrow(/membros_invalidos/);
+    await expect(criar(RUI, "Viagem", [SOL, SOL, RUI])).rejects.toThrow(/membros_invalidos/);
+    await expect(criar(RUI, "Viagem", [SOL, TEO, UMA, VAL])).rejects.toThrow(/membros_invalidos/);
+    // Sol não é amiga do Teo: ela não cria grupo com ele.
+    await expect(criar(SOL, "Viagem", [RUI, TEO])).rejects.toThrow(/membros_invalidos/);
+    grupo = await criar(RUI, "  Viagem  ", [SOL, TEO]);
+    const membros = await db.query<{ user_id: string }>(`select user_id from conversation_members where conversation_id = '${grupo}' order by user_id`);
+    expect(membros.rows.map((r) => r.user_id)).toEqual([RUI, SOL, TEO]);
+    expect((await db.query<{ nome: string }>(`select nome from conversations where id = '${grupo}'`)).rows[0].nome).toBe("Viagem");
+  });
+
+  it("ninguém grava direto em conversas e membros: só pelas funções", async () => {
+    await expect(q(RUI, `insert into conversations (grupo, nome) values (true, 'Falso')`)).rejects.toThrow();
+    await expect(q(RUI, `insert into conversation_members (conversation_id, user_id) values ('${grupo}', '${VAL}')`)).rejects.toThrow();
+    expect(await q(RUI, `update conversations set nome = 'Outro' where id = '${grupo}' returning id`)).toHaveLength(0);
+    expect(await q(RUI, `delete from conversation_members where conversation_id = '${grupo}' returning user_id`)).toHaveLength(0);
+  });
+
+  it("a lista mostra o grupo com nome, membros e quem mandou a última mensagem", async () => {
+    antiga = await enviar(SOL, grupo, "Hola a todos");
+    const r = (await q<{ grupo: boolean; nome: string; membros: number; other_id: string | null; last_text: string; last_sender_name: string; unread: number }>(TEO,
+      `select grupo, nome, membros, other_id, last_text, last_sender_name, unread from lista_de_conversas() where conversation_id = '${grupo}'`))[0];
+    expect(r).toEqual({ grupo: true, nome: "Viagem", membros: 3, other_id: null, last_text: "Hola a todos", last_sender_name: "Sol", unread: 1 });
+    // A lista antiga (do site que ainda estiver no ar durante a publicação) não mostra grupos.
+    expect(await q(TEO, `select 1 from conversation_overview() where conversation_id = '${grupo}'`)).toHaveLength(0);
+    expect(await q(VAL, `select 1 from lista_de_conversas() where conversation_id = '${grupo}'`)).toHaveLength(0);
+    expect(await q(VAL, `select 1 from messages where conversation_id = '${grupo}'`)).toHaveLength(0);
+  });
+
+  it("start_conversation continua achando só a conversa 1:1", async () => {
+    const um = (await q<{ id: string }>(RUI, `select start_conversation('${SOL}') id`))[0].id;
+    expect(um).not.toBe(grupo);
+    expect((await q<{ id: string }>(SOL, `select start_conversation('${RUI}') id`))[0].id).toBe(um);
+  });
+
+  it("adicionar: só amigo de quem adiciona; quem entra vê só o que veio depois", async () => {
+    await db.exec(`insert into message_translations (message_id, target_language, translated_text, provider) values ('${antiga}', 'it', 'Ciao a tutti', 'teste')`);
+    await expect(q(VAL, `select adicionar_ao_grupo('${grupo}', '${VAL}')`)).rejects.toThrow(/grupo_invalido/);
+    await expect(q(SOL, `select adicionar_ao_grupo('${grupo}', '${UMA}')`)).rejects.toThrow(/membros_invalidos/);
+    await q(RUI, `select adicionar_ao_grupo('${grupo}', '${UMA}')`);
+    const nova = await enviar(TEO, grupo, "Welcome Uma");
+    const vistas = await q<{ id: string }>(UMA, `select id from messages where conversation_id = '${grupo}'`);
+    expect(vistas.map((m) => m.id)).toEqual([nova]);
+    expect(await q(UMA, `select 1 from message_translations where message_id = '${antiga}'`)).toHaveLength(0);
+    expect(await q(SOL, `select 1 from message_translations where message_id = '${antiga}'`)).toHaveLength(1);
+    const lista = (await q<{ last_text: string; unread: number }>(UMA, `select last_text, unread from lista_de_conversas() where conversation_id = '${grupo}'`))[0];
+    expect(lista).toEqual({ last_text: "Welcome Uma", unread: 1 });
+  });
+
+  it("no máximo 4 pessoas no grupo", async () => {
+    await expect(q(RUI, `select adicionar_ao_grupo('${grupo}', '${VAL}')`)).rejects.toThrow(/grupo_cheio/);
+  });
+
+  it("renomear: qualquer pessoa do grupo, com nome válido", async () => {
+    await q(SOL, `select renomear_grupo('${grupo}', ' Férias ')`);
+    expect((await db.query<{ nome: string }>(`select nome from conversations where id = '${grupo}'`)).rows[0].nome).toBe("Férias");
+    await expect(q(SOL, `select renomear_grupo('${grupo}', '')`)).rejects.toThrow(/nome_invalido/);
+    await expect(q(VAL, `select renomear_grupo('${grupo}', 'Meu')`)).rejects.toThrow(/grupo_invalido/);
+    const um = (await q<{ id: string }>(RUI, `select start_conversation('${SOL}') id`))[0].id;
+    await expect(q(RUI, `select renomear_grupo('${um}', 'Dupla')`)).rejects.toThrow(/grupo_invalido/);
+  });
+
+  it("chamada no grupo: liga para quem não é amigo e convida os outros já enquanto toca", async () => {
+    // Teo não é amigo da Uma, mas os dois estão no grupo.
+    const call = (await q<{ id: string }>(TEO, `insert into calls (conversation_id, caller_id, callee_id) values ('${grupo}', '${TEO}', '${UMA}') returning id`))[0].id;
+    await q(TEO, `insert into call_invites (call_id, user_id, invited_by) values ('${call}', '${SOL}', '${TEO}')`);
+    // Val não está no grupo nem é amigo do Teo.
+    await expect(q(TEO, `insert into call_invites (call_id, user_id, invited_by) values ('${call}', '${VAL}', '${TEO}')`)).rejects.toThrow();
+    await q(TEO, `insert into call_invites (call_id, user_id, invited_by) values ('${call}', '${RUI}', '${TEO}')`);
+    expect(await q(SOL, `select id from calls where id = '${call}'`)).toHaveLength(1);
+    // Fora do grupo nada muda: na conversa 1:1, só convida com a chamada atendida.
+    const um = (await q<{ id: string }>(RUI, `select start_conversation('${VAL}') id`))[0].id;
+    const c2 = (await q<{ id: string }>(RUI, `insert into calls (conversation_id, caller_id, callee_id) values ('${um}', '${RUI}', '${VAL}') returning id`))[0].id;
+    await expect(q(RUI, `insert into call_invites (call_id, user_id, invited_by) values ('${c2}', '${SOL}', '${RUI}')`)).rejects.toThrow();
+    // Quem não está na conversa não liga por ela.
+    await expect(q(VAL, `insert into calls (conversation_id, caller_id, callee_id) values ('${grupo}', '${VAL}', '${RUI}')`)).rejects.toThrow();
+  });
+
+  it("bloqueio entre duas pessoas não trava o grupo; não entra quem foi bloqueado por alguém do grupo", async () => {
+    await q(SOL, `insert into blocks (blocker_id, blocked_id) values ('${SOL}', '${TEO}')`);
+    await enviar(TEO, grupo, "Still here");
+    await enviar(SOL, grupo, "Yo también");
+    // Teo não liga para a Sol (bloqueio), nem no grupo.
+    await expect(q(TEO, `insert into calls (conversation_id, caller_id, callee_id) values ('${grupo}', '${TEO}', '${SOL}')`)).rejects.toThrow();
+    // Sol saiu; Val bloqueou o Teo: o Rui não consegue pôr a Val no grupo (mensagem sem revelar o motivo).
+    await q(SOL, `select * from sair_do_grupo('${grupo}')`);
+    await q(VAL, `insert into blocks (blocker_id, blocked_id) values ('${VAL}', '${TEO}')`);
+    await expect(q(RUI, `select adicionar_ao_grupo('${grupo}', '${VAL}')`)).rejects.toThrow(/membros_invalidos/);
+    await expect(criar(RUI, "Outro", [VAL, TEO])).rejects.toThrow(/membros_invalidos/);
+    await db.exec(`delete from blocks where blocker_id in ('${SOL}', '${VAL}')`);
+  });
+
+  it("sair: quem saiu não vê mais nada; o último a sair apaga o grupo e recebe os arquivos para apagar", async () => {
+    expect(await q(SOL, `select 1 from messages where conversation_id = '${grupo}'`)).toHaveLength(0);
+    await expect(q(SOL, `select * from sair_do_grupo('${grupo}')`)).rejects.toThrow(/grupo_invalido/);
+    await q(UMA, `insert into messages (conversation_id, sender_id, original_text, original_language, image_path) values ('${grupo}', '${UMA}', '', 'it', '${UMA}/foto1.jpg')`);
+    await q(UMA, `insert into messages (conversation_id, sender_id, original_text, original_language, audio_path, audio_segundos) values ('${grupo}', '${UMA}', '', 'it', '${UMA}/voz1.webm', 3)`);
+    expect(await q(RUI, `select * from sair_do_grupo('${grupo}')`)).toHaveLength(0);
+    expect(await q(TEO, `select * from sair_do_grupo('${grupo}')`)).toHaveLength(0);
+    const arquivos = await q<{ bucket: string; caminho: string }>(UMA, `select * from sair_do_grupo('${grupo}') order by bucket`);
+    expect(arquivos).toEqual([{ bucket: "audios-chat", caminho: `${UMA}/voz1.webm` }, { bucket: "fotos-chat", caminho: `${UMA}/foto1.jpg` }]);
+    expect((await db.query(`select 1 from conversations where id = '${grupo}'`)).rows).toHaveLength(0);
+    expect((await db.query(`select 1 from messages where conversation_id = '${grupo}'`)).rows).toHaveLength(0);
+    // Conversa 1:1 não tem "sair".
+    const um = (await q<{ id: string }>(RUI, `select start_conversation('${SOL}') id`))[0].id;
+    await expect(q(RUI, `select * from sair_do_grupo('${um}')`)).rejects.toThrow(/grupo_invalido/);
+  });
+
+  it("no máximo 20 grupos criados por dia", async () => {
+    await db.exec(`insert into conversations (grupo, nome, criada_por) select true, 'g' || i, '${RUI}' from generate_series(1, 19) i`);
+    await criar(RUI, "Mais um", [SOL, TEO]);
+    await expect(criar(RUI, "Demais", [SOL, TEO])).rejects.toThrow(/rate_limited/);
+  });
+
+  it("funções novas fechadas para visitante; gatilhos nem para quem está logado", async () => {
+    const abertas = await db.query<{ f: string }>(`select p.oid::regprocedure::text f from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = 'public' and (has_function_privilege('anon', p.oid, 'execute')
+        or (pg_get_function_result(p.oid) = 'trigger' and has_function_privilege('authenticated', p.oid, 'execute')))`);
+    expect(abertas.rows.map((r) => r.f)).toEqual([]);
+  });
+
+  it("a migration 0018 pode ser aplicada de novo sem erro", async () => {
+    await reaplicar("0018");
+  });
+});

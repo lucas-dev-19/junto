@@ -7,9 +7,11 @@ import { createClient } from "@/lib/supabase/client";
 import { messageSchema } from "@/lib/validation";
 import { languageName, vozDoIdioma } from "@/lib/languages";
 import { translationErrorMessage } from "@/lib/translation/errors";
-import { EMOJIS_REACAO, type Message, type Profile, type Reaction, type Translation } from "@/lib/types";
+import { EMOJIS_REACAO, type GrupoAberto, type Message, type Profile, type Reaction, type Translation } from "@/lib/types";
 import { AVISO_DIGITANDO_MS, DIGITANDO_MS, contarReacoes, digitandoAgora, quantosViram, resumoDaMensagem } from "@/lib/conversa";
-import { Avatar, Button } from "./ui";
+import { Avatar, AvatarDoGrupo, Button } from "./ui";
+import { AdicionarAoGrupo, RenomearGrupo } from "./Grupos";
+import { erroDoGrupo, juntarNomes, MAX_PESSOAS_GRUPO, quemDigita, vistoNoGrupo } from "@/lib/grupos";
 import { Icone } from "./Icone";
 import { problemaDaFoto } from "@/lib/avatar";
 import { BUCKET_FOTOS_CHAT, EMOJIS, inserirNoCursor, novoCaminhoFotoChat, reduzirFotoChat } from "@/lib/fotos-chat";
@@ -30,9 +32,18 @@ type Local = Message & { _status?: "sending" | "failed" };
 /** Tem texto para mostrar e traduzir? (apagada, só foto ou voz ainda sem transcrição: não) */
 const temTexto = (m: Message) => !m.deleted_at && m.original_text.trim() !== "";
 
-export function ChatView({ conversationId, meId, myLanguage, other }: { conversationId: string; meId: string; myLanguage: string; other: Profile }) {
+/**
+ * Tela da conversa. Na conversa 1:1, membros tem a outra pessoa; no grupo (0018), as outras pessoas do grupo cujo perfil
+ * você pode ver (quem bloqueou ou foi bloqueado por você aparece como "Alguém").
+ */
+export function ChatView({ conversationId, meId, myLanguage, membros, grupo }: { conversationId: string; meId: string; myLanguage: string; membros: Profile[]; grupo: GrupoAberto | null }) {
   const supabase = useMemo(() => createClient(), []);
   const router = useRouter();
+  const other = grupo ? undefined : membros[0];
+  const perfis = useMemo(() => new Map(membros.map((p) => [p.id, p])), [membros]);
+  const [nomeGrupo, setNomeGrupo] = useState(grupo?.nome ?? "");
+  useEffect(() => { if (grupo) setNomeGrupo(grupo.nome); }, [grupo?.nome]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [janela, setJanela] = useState<"adicionar" | "renomear" | null>(null);
   const [msgs, setMsgs] = useState<Local[]>([]);
   const [tr, setTr] = useState<Record<string, Translation>>({});
   const [showOrig, setShowOrig] = useState<Set<string>>(new Set());
@@ -187,6 +198,16 @@ export function ChatView({ conversationId, meId, myLanguage, other }: { conversa
         const r = p.new as { user_id: string; last_read_at: string };
         setLeituras((l) => ({ ...l, [r.user_id]: r.last_read_at }));
       })
+      // Grupo: alguém entrou (recarrega os membros) ou trocou o nome.
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "conversation_members", filter: filtro }, (p) => {
+        const r = p.new as { user_id: string; last_read_at: string };
+        setLeituras((l) => ({ ...l, [r.user_id]: r.last_read_at }));
+        router.refresh();
+      })
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "conversations", filter: `id=eq.${conversationId}` }, (p) => {
+        const nome = (p.new as { nome?: string | null }).nome;
+        if (nome) setNomeGrupo(nome);
+      })
       .subscribe((s) => {
         setLive(s === "SUBSCRIBED");
         // Voltou a conectar depois de uma queda: busca o que chegou enquanto estava fora.
@@ -194,7 +215,7 @@ export function ChatView({ conversationId, meId, myLanguage, other }: { conversa
         wasDown = s !== "SUBSCRIBED";
       });
     return () => { cancelled = true; supabase.removeChannel(ch); };
-  }, [supabase, conversationId, meId, myLanguage, markRead]);
+  }, [supabase, conversationId, meId, myLanguage, markRead, router]);
 
   // "Digitando…": canal privado da conversa (migration 0015), só os membros enviam e recebem. Nada fica gravado.
   useEffect(() => {
@@ -212,7 +233,8 @@ export function ChatView({ conversationId, meId, myLanguage, other }: { conversa
     const t = setTimeout(() => setAgora(Date.now()), DIGITANDO_MS);
     return () => clearTimeout(t);
   }, [avisos, agora]);
-  const digitando = digitandoAgora(avisos, agora).length > 0;
+  const quemEstaDigitando = digitandoAgora(avisos, agora);
+  const digitando = quemEstaDigitando.length > 0;
 
   // Ler em voz alta: a voz do próprio aparelho (não gasta cota nem manda nada para fora).
   useEffect(() => {
@@ -286,7 +308,7 @@ export function ChatView({ conversationId, meId, myLanguage, other }: { conversa
     const traduzida = m.sender_id !== meId && m.original_language !== myLanguage && !showOrig.has(m.id) && t?.status === "ok" && t.translated_text;
     return traduzida ? { texto: t.translated_text!, idioma: myLanguage } : { texto: m.original_text, idioma: m.original_language };
   }
-  const nomeDe = (id: string) => (id === meId ? "Você" : other.display_name);
+  const nomeDe = (id: string) => (id === meId ? "Você" : perfis.get(id)?.display_name ?? "Alguém");
 
   function irPara(id: string) {
     document.getElementById(`msg-${id}`)?.scrollIntoView({ block: "center", behavior: "smooth" });
@@ -443,19 +465,38 @@ export function ChatView({ conversationId, meId, myLanguage, other }: { conversa
     avisarQuemRecebe(data.id, requestTranslation(data.id));
   }
 
+  /**
+   * Ligar. No grupo, a chamada vai para a primeira pessoa e as outras (até 4 no total) recebem o convite já enquanto
+   * toca; quem atender primeiro entra, e os outros podem entrar depois.
+   */
   async function startCall(video = false) {
-    const { data, error } = await supabase.from("calls").insert({ conversation_id: conversationId, caller_id: meId, callee_id: other.id }).select("id").single();
+    const alvo = membros[0];
+    if (!alvo) return setErr("Ninguém do grupo pode receber a chamada agora.");
+    const { data, error } = await supabase.from("calls").insert({ conversation_id: conversationId, caller_id: meId, callee_id: alvo.id }).select("id").single();
     if (error || !data) return setErr("Não foi possível iniciar a chamada.");
+    if (grupo) {
+      for (const p of membros.slice(1, MAX_PESSOAS_GRUPO - 1)) await supabase.from("call_invites").insert({ call_id: data.id, user_id: p.id, invited_by: meId });
+    }
     notificar({ tipo: "chamada", id: data.id });
     router.push(`/chamada/${data.id}${video ? "?video=1" : ""}`);
   }
+  async function sairDoGrupo() {
+    if (!confirm(`Sair do grupo "${nomeGrupo}"? Você deixa de ver as mensagens dele. Se você for a última pessoa, o grupo é apagado.`)) return;
+    const r = await fetch("/api/grupos/sair", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ conversation_id: conversationId }) }).catch(() => null);
+    const j = (await r?.json().catch(() => null)) as { error?: string } | null;
+    if (!r?.ok) return setErr(erroDoGrupo(j?.error));
+    router.push("/");
+    router.refresh();
+  }
   async function block() {
+    if (!other) return;
     if (!confirm(`Bloquear ${other.display_name}? Vocês não poderão trocar mensagens nem chamadas.`)) return;
     const { error } = await supabase.from("blocks").insert({ blocker_id: meId, blocked_id: other.id });
     setErr(error ? "Não foi possível bloquear." : `${other.display_name} foi bloqueado.`);
   }
   async function report(reason: string) {
     setDenunciando(false);
+    if (!other) return;
     const { error } = await supabase.from("reports").insert({ reporter_id: meId, reported_id: other.id, reason });
     setErr(error ? "Não foi possível enviar a denúncia. Tente de novo." : "Denúncia enviada. Obrigado.");
   }
@@ -466,11 +507,13 @@ export function ChatView({ conversationId, meId, myLanguage, other }: { conversa
     <>
       <header className="flex items-center gap-3 border-b border-marca/10 bg-cartao p-3">
         <Link href="/" className="-ml-1 rounded-full p-2 md:hidden" aria-label="Voltar para as conversas"><Icone nome="back" className="h-6 w-6" /></Link>
-        <Avatar name={other.display_name} color={other.avatar_color} photo={other.avatar_path} />
+        {grupo ? <AvatarDoGrupo /> : other && <Avatar name={other.display_name} color={other.avatar_color} photo={other.avatar_path} />}
         <div className="min-w-0 flex-1">
-          <p className="truncate font-extrabold">{other.display_name}</p>
+          <p className="truncate font-extrabold">{grupo ? nomeGrupo : other?.display_name}</p>
           <p className={`truncate text-xs ${digitando ? "font-bold text-realce" : "text-tinta-suave"}`} aria-live="polite">
-            {digitando ? "digitando…" : `Fala ${languageName(other.primary_language)} · ${live ? "conectado" : "reconectando…"}`}
+            {grupo
+              ? (digitando ? quemDigita(quemEstaDigitando.map(nomeDe)) : `${juntarNomes(["Você", ...membros.map((p) => p.display_name), ...(grupo.total - 1 > membros.length ? ["mais alguém"] : [])])} · ${live ? "conectado" : "reconectando…"}`)
+              : (digitando ? "digitando…" : `Fala ${languageName(other?.primary_language ?? myLanguage)} · ${live ? "conectado" : "reconectando…"}`)}
           </p>
         </div>
         <Button variant="soft" onClick={() => startCall(false)} aria-label="Ligar (voz)" title="Chamada de voz com tradução" className="flex items-center gap-1.5 px-3.5 sm:px-5"><Icone nome="phone" className="h-[18px] w-[18px]" /><span className="hidden sm:inline">Ligar</span></Button>
@@ -478,8 +521,14 @@ export function ChatView({ conversationId, meId, myLanguage, other }: { conversa
         <details className="relative">
           <summary className="flex cursor-pointer list-none items-center rounded-full p-2 text-tinta-suave hover:bg-fundo" aria-label="Mais opções" title="Mais opções"><Icone nome="more" className="h-6 w-6" /></summary>
           <div className="absolute right-0 z-10 mt-1 w-48 rounded-2xl bg-cartao p-1 text-sm font-semibold shadow-lg ring-1 ring-marca/10">
-            <button onClick={() => setDenunciando(true)} className="block w-full rounded-xl px-3 py-2 text-left hover:bg-fundo">Denunciar</button>
-            <button onClick={block} className="block w-full rounded-xl px-3 py-2 text-left text-perigo hover:bg-fundo">Bloquear</button>
+            {grupo ? (<>
+              <button onClick={() => setJanela("renomear")} className="block w-full rounded-xl px-3 py-2 text-left hover:bg-fundo">Renomear grupo</button>
+              {grupo.total < MAX_PESSOAS_GRUPO && <button onClick={() => setJanela("adicionar")} className="block w-full rounded-xl px-3 py-2 text-left hover:bg-fundo">Adicionar pessoa</button>}
+              <button onClick={() => void sairDoGrupo()} className="block w-full rounded-xl px-3 py-2 text-left text-perigo hover:bg-fundo">Sair do grupo</button>
+            </>) : (<>
+              <button onClick={() => setDenunciando(true)} className="block w-full rounded-xl px-3 py-2 text-left hover:bg-fundo">Denunciar</button>
+              <button onClick={block} className="block w-full rounded-xl px-3 py-2 text-left text-perigo hover:bg-fundo">Bloquear</button>
+            </>)}
           </div>
         </details>
       </header>
@@ -487,9 +536,10 @@ export function ChatView({ conversationId, meId, myLanguage, other }: { conversa
       {/* Toque fora fecha o menu da mensagem. */}
       {menuDe && <div className="fixed inset-0 z-10" aria-hidden onClick={() => setMenuDe(null)} />}
       <div className="flex-1 space-y-2 overflow-y-auto p-4" role="log" aria-live="polite">
-        {msgs.length === 0 && <p className="m-auto mt-16 text-center text-tinta-suave">Escreva no seu idioma. {other.display_name} recebe em {languageName(other.primary_language)}.</p>}
-        {msgs.map((m) => {
+        {msgs.length === 0 && <p className="m-auto mt-16 text-center text-tinta-suave">{grupo || !other ? "Escreva no seu idioma. Cada pessoa do grupo recebe no idioma dela." : `Escreva no seu idioma. ${other.display_name} recebe em ${languageName(other.primary_language)}.`}</p>}
+        {msgs.map((m, i) => {
           const mine = m.sender_id === meId;
+          const comNome = !!grupo && !mine && (i === 0 || msgs[i - 1].sender_id !== m.sender_id);
           const t = tr[m.id];
           const apagada = !!m.deleted_at;
           const texto = temTexto(m);
@@ -501,7 +551,9 @@ export function ChatView({ conversationId, meId, myLanguage, other }: { conversa
           const citada = m.reply_to ? porId.get(m.reply_to) : undefined;
           const pills = apagada ? [] : contarReacoes(reacoes[m.id], meId);
           const minha = reacoes[m.id]?.[meId] ?? null;
-          const visto = mine && !m._status && quantosViram(leituras, m.created_at, meId) > 0;
+          const viram = mine && !m._status ? quantosViram(leituras, m.created_at, meId) : 0;
+          const visto = viram > 0;
+          const situacao = grupo ? vistoNoGrupo(viram, grupo.total - 1) : visto ? "Visto" : "Enviado";
           const visivel = textoVisivel(m);
           const menu = podeMenu && (
             <div className="relative">
@@ -527,6 +579,7 @@ export function ChatView({ conversationId, meId, myLanguage, other }: { conversa
             <div key={m.id} id={`msg-${m.id}`} className={`group flex items-center gap-1 ${mine ? "justify-end" : "justify-start"}`}>
               {mine && menu}
               <div className={`flex max-w-[80%] flex-col ${mine ? "items-end" : "items-start"}`}>
+                {comNome && <p className="px-3 pb-0.5 text-xs font-bold text-realce">{nomeDe(m.sender_id)}</p>}
                 <div className={`max-w-full rounded-3xl px-4 py-2.5 transition ${apagada ? "bg-transparent italic ring-1 ring-marca/15" : mine ? "rounded-br-md bg-marca text-white" : "rounded-bl-md bg-cartao shadow-sm ring-1 ring-marca/10"} ${editando?.id === m.id || destaque === m.id ? "ring-2 ring-acento" : ""}`}>
                   {apagada ? <p className="text-sm text-tinta-suave">Mensagem apagada</p> : (<>
                     {m.reply_to && (
@@ -537,13 +590,13 @@ export function ChatView({ conversationId, meId, myLanguage, other }: { conversa
                       </button>
                     )}
                     {m.image_path && (url
-                      ? <a href={url} target="_blank" rel="noreferrer" className="-mx-2 -mt-1 mb-1 block"><img src={url} alt={`Foto enviada por ${mine ? "você" : other.display_name}`} loading="lazy" className="max-h-80 w-full rounded-2xl object-cover" /></a>
+                      ? <a href={url} target="_blank" rel="noreferrer" className="-mx-2 -mt-1 mb-1 block"><img src={url} alt={`Foto enviada por ${mine ? "você" : nomeDe(m.sender_id)}`} loading="lazy" className="max-h-80 w-full rounded-2xl object-cover" /></a>
                       : <div className="-mx-2 -mt-1 mb-1 flex h-40 w-56 items-center justify-center rounded-2xl bg-black/10 text-sm opacity-70">Carregando foto…</div>)}
                     {m.audio_path && (
                       <div className="mb-1 flex items-center gap-2">
                         <Icone nome="mic" className="h-4 w-4 shrink-0 opacity-80" />
                         {urls[m.audio_path]
-                          ? <audio controls preload="none" src={urls[m.audio_path]} aria-label={`Mensagem de voz de ${mine ? "você" : other.display_name}, ${duracaoCurta(m.audio_segundos ?? 0)}`} className="h-10 w-56 max-w-full" />
+                          ? <audio controls preload="none" src={urls[m.audio_path]} aria-label={`Mensagem de voz de ${mine ? "você" : nomeDe(m.sender_id)}, ${duracaoCurta(m.audio_segundos ?? 0)}`} className="h-10 w-56 max-w-full" />
                           : <span className="text-sm opacity-70">Carregando áudio…</span>}
                         <span className="text-xs opacity-80">{duracaoCurta(m.audio_segundos ?? 0)}</span>
                       </div>
@@ -557,7 +610,7 @@ export function ChatView({ conversationId, meId, myLanguage, other }: { conversa
                   <p className={`mt-1 flex flex-wrap items-center gap-x-2 text-[11px] ${mine && !apagada ? "text-white/75" : "text-tinta-suave"}`}>
                     {new Date(m.created_at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}
                     {m.edited_at && !apagada && <span>editada</span>}
-                    {mine && !apagada && <span className={visto ? "font-bold text-white" : undefined}>{m._status === "sending" ? "Enviando…" : m._status === "failed" ? "Falhou" : visto ? "Visto" : "Enviado"}</span>}
+                    {mine && !apagada && <span className={visto ? "font-bold text-white" : undefined}>{m._status === "sending" ? "Enviando…" : m._status === "failed" ? "Falhou" : situacao}</span>}
                     {needs && t?.status === "ok" && !orig && <span className="flex items-center gap-1"><Icone nome="globe" className="h-3 w-3" />Traduzido do {languageName(m.original_language)}</span>}
                     {needs && t?.status === "ok" && <button className="font-bold underline" onClick={() => setShowOrig((s) => { const n = new Set(s); n.has(m.id) ? n.delete(m.id) : n.add(m.id); return n; })}>{orig ? "Ver tradução" : "Ver original"}</button>}
                     {needs && t?.status === "failed" && <button className="font-bold underline" onClick={() => requestTranslation(m.id)}>Tentar de novo</button>}
@@ -599,7 +652,7 @@ export function ChatView({ conversationId, meId, myLanguage, other }: { conversa
       {respondendo && !editando && (
         <div className="flex items-center gap-2 border-t border-marca/10 bg-marca-clara px-4 py-2 text-sm">
           <Icone nome="reply" className="h-4 w-4 text-realce" />
-          <span className="min-w-0 flex-1 truncate"><b>Respondendo {respondendo.sender_id === meId ? "a você" : `a ${other.display_name}`}:</b> {resumoDaMensagem(respondendo, textoVisivel(respondendo).texto)}</span>
+          <span className="min-w-0 flex-1 truncate"><b>Respondendo {respondendo.sender_id === meId ? "a você" : `a ${nomeDe(respondendo.sender_id)}`}:</b> {resumoDaMensagem(respondendo, textoVisivel(respondendo).texto)}</span>
           <button type="button" onClick={() => setRespondendo(null)} aria-label="Cancelar resposta" className="rounded-full px-3 py-1 font-bold text-realce hover:bg-cartao">Cancelar</button>
         </div>
       )}
@@ -645,7 +698,12 @@ export function ChatView({ conversationId, meId, myLanguage, other }: { conversa
           <Icone nome={editando ? "check" : "send"} className="h-[18px] w-[18px]" /><span className="hidden sm:inline">{editando ? "Salvar" : "Enviar"}</span>
         </Button>
       </form>
-      {denunciando && (
+      {grupo && janela === "adicionar" && (
+        <AdicionarAoGrupo conversationId={conversationId} meId={meId} membros={[meId, ...membros.map((p) => p.id)]} total={grupo.total}
+          onClose={() => setJanela(null)} onAdicionado={() => router.refresh()} />
+      )}
+      {grupo && janela === "renomear" && <RenomearGrupo conversationId={conversationId} nomeAtual={nomeGrupo} onClose={() => setJanela(null)} onRenomeado={setNomeGrupo} />}
+      {denunciando && other && (
         <div role="dialog" aria-label="Denunciar" className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-4 sm:items-center" onClick={() => setDenunciando(false)}>
           <div className="w-full max-w-sm rounded-3xl bg-cartao p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
             <h2 className="text-lg font-extrabold">Denunciar {other.display_name}</h2>

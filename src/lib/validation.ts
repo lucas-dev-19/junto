@@ -14,6 +14,8 @@ export const messageSchema = z.object({
   text: z.string().trim().min(1, "Mensagem vazia").max(4000, "Mensagem muito longa"),
 });
 export const translateRequestSchema = z.object({ message_id: z.string().uuid() });
+/** Sair de um grupo (0018). */
+export const sairDoGrupoSchema = z.object({ conversation_id: z.string().uuid() });
 export const reportSchema = z.object({
   reported_id: z.string().uuid(),
   reason: z.enum(["spam", "harassment", "inappropriate", "impersonation", "other"]),

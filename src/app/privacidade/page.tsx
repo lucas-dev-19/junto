@@ -49,6 +49,7 @@ export default function PrivacidadePage() {
             <li><b>Conta:</b> e-mail e senha (a senha é guardada embaralhada, ninguém consegue lê-la).</li>
             <li><b>Perfil:</b> nome, nome de usuário, idioma principal, cor e, se você quiser, uma foto.</li>
             <li><b>Conversas:</b> mensagens que você envia (inclusive as editadas), as traduções delas, as fotos e as mensagens de voz que você manda no chat (o áudio e o texto dele, transcrito automaticamente); pedidos de amizade, bloqueios, denúncias e convites. Mensagem apagada perde o texto, a foto e o áudio na hora, para todos.</li>
+            <li><b>Grupos:</b> o nome do grupo, quem criou, quem participa e desde quando. Só amigos podem pôr você num grupo (de até 4 pessoas), e você pode sair quando quiser.</li>
             <li><b>Chamadas:</b> quem participou, quando começou e terminou. <b>O áudio e o vídeo não são gravados.</b></li>
             <li><b>Notificações, se você ativar:</b> para cada aparelho, o endereço que o navegador cria para receber os avisos do Junto e duas chaves públicas dele, que servem para cifrar o aviso. Sem ativar, nada disso existe.</li>
             <li><b>Aceite desta política:</b> a versão aceita, a data e a sua declaração de ter 18 anos ou mais.</li>
@@ -72,7 +73,7 @@ export default function PrivacidadePage() {
             <li><b>Google Gemini</b> (EUA): tradução de texto e de voz. Recebe o texto das mensagens, o áudio das mensagens de voz (para escrever o que foi dito) e o áudio de quem fala na chamada. Veja o aviso sobre o plano gratuito no resumo.</li>
             <li><b>Serviço de notificações do seu navegador</b> (Google, Apple, Mozilla ou Microsoft, conforme o navegador), só se você ativar as notificações: entrega o aviso de mensagem ou de ligação, com o nome de quem enviou e o começo da mensagem. O aviso vai cifrado: o serviço entrega, mas não consegue ler.</li>
             <li><b>Cloudflare</b>: retransmite as chamadas quando a conexão direta não é possível. O áudio e o vídeo passam criptografados e a Cloudflare não tem acesso ao conteúdo.</li>
-            <li><b>Outras pessoas no Junto</b>: quem estiver logado pode encontrar você pelo nome ou usuário e ver seu nome, usuário, idioma, cor e foto. A foto fica num endereço público, difícil de adivinhar. Suas mensagens, as fotos e as mensagens de voz só são vistas e ouvidas por quem participa da conversa (ficam em área fechada, abertas só por links temporários).</li>
+            <li><b>Outras pessoas no Junto</b>: quem estiver logado pode encontrar você pelo nome ou usuário e ver seu nome, usuário, idioma, cor e foto. A foto fica num endereço público, difícil de adivinhar. Suas mensagens, as fotos e as mensagens de voz só são vistas e ouvidas por quem participa da conversa (ficam em área fechada, abertas só por links temporários). Num grupo, todas as pessoas do grupo veem o que é enviado nele; quem entra depois vê só as mensagens a partir da entrada, e quem sai deixa de ver o grupo.</li>
             <li>Autoridades, só quando a lei obrigar.</li>
           </ul>
         </Secao>
@@ -84,7 +85,8 @@ export default function PrivacidadePage() {
         <Secao titulo="6. Por quanto tempo guardamos">
           <ul>
             <li>Enquanto sua conta existir.</li>
-            <li>Ao excluir a conta, apagamos na hora o perfil, a foto, as fotos e as mensagens de voz enviadas no chat, as mensagens que você enviou e as traduções delas, amizades, bloqueios, denúncias feitas, convites, registros de chamadas, pedidos de privacidade e os aparelhos cadastrados para notificações.</li>
+            <li>Ao excluir a conta, apagamos na hora o perfil, a foto, as fotos e as mensagens de voz enviadas no chat, as mensagens que você enviou e as traduções delas, amizades, bloqueios, denúncias feitas, convites, registros de chamadas, pedidos de privacidade e os aparelhos cadastrados para notificações, e você sai de todos os grupos.</li>
+            <li>Quando a última pessoa sai de um grupo, o grupo é apagado com todas as mensagens, fotos e mensagens de voz dele.</li>
             <li>Contagens de limite de uso são apagadas em até 2 dias. Registros técnicos e cópias de segurança dos provedores seguem os prazos deles.</li>
             <li>O que já foi enviado ao Google Gemini segue as regras do Google para o plano gratuito.</li>
           </ul>

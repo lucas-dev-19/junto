@@ -878,3 +878,50 @@ describe("mensagens de voz", () => {
     expect(lerTranscricao('{"texto":42}', "de")).toEqual({ texto: "", idioma: "de" });
   });
 });
+
+describe("grupos (0018)", () => {
+  it("nome do grupo: sem espaços nas pontas, de 1 a 60 caracteres", async () => {
+    const { nomeDoGrupoValido } = await import("../src/lib/grupos");
+    expect(nomeDoGrupoValido("  Viagem  ")).toBe("Viagem");
+    expect(nomeDoGrupoValido("   ")).toBeNull();
+    expect(nomeDoGrupoValido("x".repeat(60))).toHaveLength(60);
+    expect(nomeDoGrupoValido("x".repeat(61))).toBeNull();
+  });
+
+  it("junta nomes e diz quem está digitando em português", async () => {
+    const { juntarNomes, quemDigita } = await import("../src/lib/grupos");
+    expect(juntarNomes([])).toBe("");
+    expect(juntarNomes(["Sol"])).toBe("Sol");
+    expect(juntarNomes(["Você", "Sol"])).toBe("Você e Sol");
+    expect(juntarNomes(["Você", "Sol", "Teo", "Uma"])).toBe("Você, Sol, Teo e Uma");
+    expect(quemDigita([])).toBe("");
+    expect(quemDigita(["Sol"])).toBe("Sol está digitando…");
+    expect(quemDigita(["Sol", "Teo"])).toBe("Sol e Teo estão digitando…");
+  });
+
+  it("\"Visto\" no grupo conta as outras pessoas", async () => {
+    const { vistoNoGrupo } = await import("../src/lib/grupos");
+    expect(vistoNoGrupo(0, 3)).toBe("Enviado");
+    expect(vistoNoGrupo(1, 3)).toBe("Visto por 1");
+    expect(vistoNoGrupo(3, 3)).toBe("Visto por todos");
+    expect(vistoNoGrupo(4, 3)).toBe("Visto por todos");
+  });
+
+  it("erros do banco viram frases simples, sem detalhe técnico", async () => {
+    const { erroDoGrupo } = await import("../src/lib/grupos");
+    expect(erroDoGrupo("grupo_cheio: o grupo já tem 4 pessoas")).toBe("O grupo já tem 4 pessoas.");
+    expect(erroDoGrupo("membros_invalidos: x")).toMatch(/amigas/);
+    expect(erroDoGrupo("nome_invalido")).toMatch(/1 a 60/);
+    expect(erroDoGrupo("rate_limited")).toMatch(/amanhã/);
+    expect(erroDoGrupo("grupo_invalido")).toMatch(/não existe mais/);
+    for (const e of [null, undefined, "permission denied for table conversations"]) expect(erroDoGrupo(e)).not.toMatch(/permission|table/);
+  });
+
+  it("prévia da lista: quem mandou a última mensagem", async () => {
+    const { previaDoGrupo } = await import("../src/lib/grupos");
+    expect(previaDoGrupo(null, null, "eu", null)).toMatch(/Diga olá/);
+    expect(previaDoGrupo("oi", "eu", "eu", "Rui")).toBe("Você: oi");
+    expect(previaDoGrupo("hola", "sol", "eu", "Sol")).toBe("Sol: hola");
+    expect(previaDoGrupo("hola", "x", "eu", null)).toBe("Alguém: hola");
+  });
+});
