@@ -45,6 +45,7 @@ export function NotificacoesEApp() {
     setBusy(false);
     if (r === "ativado") setEstado("ligadas");
     else if (r === "negado") setEstado(Notification.permission === "denied" ? "bloqueadas" : "desligadas");
+    else if (r === "recusado-pelo-navegador") setErro("O navegador não deixou ativar. Em janela anônima as notificações não funcionam: abra o Junto numa janela normal.");
     else setErro("Não foi possível ativar agora. Confira a internet e tente de novo.");
   }
   async function desativar() {

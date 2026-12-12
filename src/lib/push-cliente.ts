@@ -40,7 +40,7 @@ export async function registrarServiceWorker(): Promise<ServiceWorkerRegistratio
   try { return await navigator.serviceWorker.register("/sw.js", { scope: "/", updateViaCache: "none" }); } catch { return null; }
 }
 
-export type ResultadoAtivar = "ativado" | "negado" | "sem-suporte" | "erro";
+export type ResultadoAtivar = "ativado" | "negado" | "sem-suporte" | "recusado-pelo-navegador" | "erro";
 
 /** Inscreve este navegador e grava no banco (registrar_push). `pedir`: mostra o pedido de permissão do navegador. */
 async function inscrever(supabase: Rpc, userId: string, pedir: boolean): Promise<ResultadoAtivar> {
@@ -54,7 +54,9 @@ async function inscrever(supabase: Rpc, userId: string, pedir: boolean): Promise
     let insc = await reg.pushManager.getSubscription();
     // A chave do servidor mudou: a inscrição antiga não recebe mais nada.
     if (insc && !mesmaChave(insc.options.applicationServerKey, chave)) { await insc.unsubscribe().catch(() => {}); insc = null; }
-    insc ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: chave });
+    // Janela anônima do Chrome e alguns navegadores recusam aqui, mesmo com a permissão dada.
+    if (!insc) insc = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: chave }).catch(() => null);
+    if (!insc) return "recusado-pelo-navegador";
     const j = insc.toJSON();
     if (!j.endpoint || !j.keys?.p256dh || !j.keys?.auth) return "erro";
     const { error } = await supabase.rpc("registrar_push", { p_endpoint: j.endpoint, p_p256dh: paraBase64Url(j.keys.p256dh), p_auth: paraBase64Url(j.keys.auth) });
