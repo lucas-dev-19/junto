@@ -1,19 +1,33 @@
 /** Avatar: cores e foto de perfil. Funções puras, exceto prepararFoto (usa o navegador). Testadas em tests/lib.test.ts. */
 
-/** Cores que a pessoa pode escolher no perfil (anil, azul, verde-água, coral e ameixa). Todas aceitam texto branco. */
-export const CORES_AVATAR = ["#5B4FE0", "#3B82C4", "#2F9E8F", "#E0674A", "#8E4FB8"];
+/** Cores que a pessoa pode escolher no perfil, com o nome lido em voz alta. Todas aceitam texto branco (contraste AA). */
+export const CORES_AVATAR_NOMEADAS = [
+  { cor: "#0E7A55", nome: "verde-esmeralda" },
+  { cor: "#1E4A3A", nome: "verde-pinho" },
+  { cor: "#5C6661", nome: "grafite" },
+  { cor: "#232826", nome: "carvão" },
+  { cor: "#8B2E2E", nome: "vinho" },
+] as const;
+export const CORES_AVATAR: string[] = CORES_AVATAR_NOMEADAS.map((c) => c.cor);
 
-/** Cor de avatar de quem ainda não escolheu uma: anil. */
-export const COR_AVATAR_PADRAO = "#5B4FE0";
+/** Cor de avatar de quem ainda não escolheu uma: esmeralda. */
+export const COR_AVATAR_PADRAO = "#0E7A55";
+
+/** Nome da cor para o leitor de tela ("Cor verde-esmeralda"). */
+export function nomeDaCor(cor: string): string {
+  return CORES_AVATAR_NOMEADAS.find((c) => c.cor === cor)?.nome ?? "personalizada";
+}
 
 /** Cores de paletas antigas ainda gravadas no banco viram a cor equivalente da paleta atual. */
 const COR_ANTIGA: Record<string, string> = {
-  // roxo, coral, amarelo, verde-água, azul (primeira versão)
-  "#8263DC": "#5B4FE0", "#FF866C": "#E0674A", "#F5BC64": "#8E4FB8", "#4FB39A": "#2F9E8F", "#4A90D9": "#3B82C4",
+  // roxo, coral, amarelo, verde-água, azul (primeira versão; o padrão do banco é #8263DC)
+  "#8263DC": "#0E7A55", "#FF866C": "#8B2E2E", "#F5BC64": "#5C6661", "#4FB39A": "#1E4A3A", "#4A90D9": "#232826",
   // primeira versão sálvia e marinho
-  "#1F3A5F": "#5B4FE0", "#2F5D8A": "#3B82C4", "#4A6B4F": "#2F9E8F", "#3D6B62": "#2F9E8F", "#56677F": "#8E4FB8",
+  "#1F3A5F": "#0E7A55", "#2F5D8A": "#232826", "#4A6B4F": "#1E4A3A", "#3D6B62": "#1E4A3A", "#56677F": "#5C6661",
   // segunda versão sálvia e marinho (até 06/12/2026)
-  "#2B4A6F": "#5B4FE0", "#3F6E9E": "#3B82C4", "#4E7454": "#2F9E8F", "#6F9A75": "#E0674A", "#5D6B80": "#8E4FB8",
+  "#2B4A6F": "#0E7A55", "#3F6E9E": "#232826", "#4E7454": "#1E4A3A", "#6F9A75": "#8B2E2E", "#5D6B80": "#5C6661",
+  // anil e coral (até 13/12/2026): anil, azul, verde-água, coral, ameixa
+  "#5B4FE0": "#0E7A55", "#3B82C4": "#232826", "#2F9E8F": "#1E4A3A", "#E0674A": "#8B2E2E", "#8E4FB8": "#5C6661",
 };
 /** Só cor #RRGGBB vai para o style: qualquer outro texto (ex.: url(...) rastreando quem vê) vira a cor padrão. */
 export function corDoAvatar(color: string | null | undefined): string {

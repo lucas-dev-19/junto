@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { LANGUAGES } from "@/lib/languages";
-import { BUCKET_FOTOS, CORES_AVATAR, caminhoFotoValido, corDoAvatar, novoCaminhoFoto, prepararFoto, problemaDaFoto } from "@/lib/avatar";
+import { BUCKET_FOTOS, CORES_AVATAR, caminhoFotoValido, corDoAvatar, nomeDaCor, novoCaminhoFoto, prepararFoto, problemaDaFoto } from "@/lib/avatar";
 import type { Profile } from "@/lib/types";
 import { Avatar, Button, Field } from "@/components/ui";
 
@@ -93,7 +93,7 @@ export default function ProfilePage() {
         <select className="mt-1 w-full rounded-2xl border border-marca/20 bg-cartao px-4 py-3 font-normal" value={p.primary_language} onChange={(e) => setP({ ...p, primary_language: e.target.value })}>
           {LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.native}</option>)}</select></label>
       <fieldset><legend className="text-sm font-semibold">Cor {p.avatar_path ? "(aparece quando a foto não carrega)" : "do avatar"}</legend><div className="mt-2 flex gap-2">
-        {CORES_AVATAR.map((c) => <button type="button" key={c} aria-label={`Cor ${c}`} aria-pressed={cor === c} onClick={() => setP({ ...p, avatar_color: c })} className="h-9 w-9 rounded-full" style={{ background: c, outline: cor === c ? "3px solid var(--color-tinta)" : "none", outlineOffset: 2 }} />)}</div></fieldset>
+        {CORES_AVATAR.map((c) => <button type="button" key={c} aria-label={`Cor ${nomeDaCor(c)}`} title={nomeDaCor(c)} aria-pressed={cor === c} onClick={() => setP({ ...p, avatar_color: c })} className="h-9 w-9 rounded-full" style={{ background: c, outline: cor === c ? "3px solid var(--color-tinta)" : "none", outlineOffset: 2 }} />)}</div></fieldset>
       <Button type="submit">Salvar</Button>
     </form></div>
   );

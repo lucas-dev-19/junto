@@ -2,48 +2,49 @@
 @import "@fontsource-variable/manrope";
 
 /*
- * Tema do Junto (06/12/2026): anil com coral, sobre fundo levemente lavanda. Contraste AA nos dois modos.
- * "perigo" é a única cor fora da dupla: só para erro e ação destrutiva.
+ * Tema do Junto (13/12/2026): esmeralda com menta, sobre fundo branco levemente esverdeado. Contraste AA nos dois modos.
+ * O Lucas pediu sem roxo, rosa, azul, amarelo ou laranja: todas as cores são verdes ou neutras (cinza puxado para o verde).
+ * "perigo" (vermelho) é a única cor fora do verde: só para erro e ação destrutiva.
  * Tokens com papel fixo:
  *   marca   = cor principal (botões, item selecionado, balão das minhas mensagens), sempre com texto branco;
- *   acento  = coral, para destaques (falando agora, contador de não lidas, foco em fundo escuro). Nunca texto sobre fundo claro;
+ *   acento  = menta, para destaques (falando agora, contador de não lidas, foco em fundo escuro). Nunca texto sobre fundo claro;
  *   cartao  = superfície de cartões, painéis e campos (no lugar de bg-white);
  *   realce  = texto e links na cor da marca (fica claro no modo escuro, onde a marca de fundo não teria contraste);
- *   noite   = sempre escuro, nos dois modos: fundo da chamada e texto sobre o coral.
+ *   noite   = sempre escuro, nos dois modos: fundo da chamada e texto sobre a menta.
  * O modo escuro troca os valores em :root[data-tema="escuro"] (o script de src/lib/tema.ts escolhe antes da página aparecer).
  */
 @theme {
-  --color-marca: #5B4FE0;
-  --color-marca-escura: #4A3FC4;
-  --color-marca-clara: #ECEAFF;
-  --color-acento: #FF8A65;
-  --color-acento-escuro: #C4502E;
-  --color-acento-claro: #FFF1EB;
-  --color-fundo: #F6F5FB;
+  --color-marca: #0E7A55;
+  --color-marca-escura: #0A6346;
+  --color-marca-clara: #E3F4EC;
+  --color-acento: #2BC486;
+  --color-acento-escuro: #0B6B4A;
+  --color-acento-claro: #E8FBF1;
+  --color-fundo: #F4F7F5;
   --color-cartao: #FFFFFF;
-  --color-tinta: #1D1B33;
-  --color-tinta-suave: #5F5C78;
-  --color-realce: #4F43D6;
-  --color-noite: #16142B;
-  --color-perigo: #D32F45;
+  --color-tinta: #13231C;
+  --color-tinta-suave: #4F6158;
+  --color-realce: #0B6E4C;
+  --color-noite: #0B1712;
+  --color-perigo: #D32F2F;
   --font-sans: "Manrope Variable", ui-sans-serif, system-ui, sans-serif;
 }
 :root { color-scheme: light; }
 :root[data-tema="escuro"] {
   color-scheme: dark;
-  --color-marca: #6C61EE;
-  --color-marca-escura: #5B50DC;
-  --color-marca-clara: #29264F;
-  --color-acento: #FF9A7A;
-  --color-acento-escuro: #E0714F;
-  --color-acento-claro: #3A2621;
-  --color-fundo: #100F1D;
-  --color-cartao: #1B1930;
-  --color-tinta: #EEEDF7;
-  --color-tinta-suave: #A9A6C4;
-  --color-realce: #B7B0FF;
-  --color-noite: #0C0B17;
-  --color-perigo: #E2525F;
+  --color-marca: #11845A;
+  --color-marca-escura: #0E7550;
+  --color-marca-clara: #173A2C;
+  --color-acento: #4BE3A2;
+  --color-acento-escuro: #12865B;
+  --color-acento-claro: #0F2619;
+  --color-fundo: #0B1310;
+  --color-cartao: #121D18;
+  --color-tinta: #E9F2EE;
+  --color-tinta-suave: #9DB3A8;
+  --color-realce: #7EE2B5;
+  --color-noite: #070D0A;
+  --color-perigo: #E85151;
 }
 html, body { height: 100%; }
 body { background: var(--color-fundo); color: var(--color-tinta); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
