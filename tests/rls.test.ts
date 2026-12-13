@@ -672,3 +672,432 @@ describe("segurança (0013)", () => {
     await db.exec(readFileSync(join(__dirname, "../supabase/migrations/0013.sql"), "utf8"));
   });
 });
+
+/** Reaplica migrations em ordem: blocos anteriores reaplicam migrations antigas (no banco real a ordem é sempre crescente). */
+async function reaplicar(...nums: string[]) {
+  for (const n of nums) await db.exec(readFileSync(join(__dirname, `../supabase/migrations/${n}.sql`), "utf8"));
+}
+
+describe("conversa: respostas, reações e canal (0015)", () => {
+  const HUGO = "00000000-0000-0000-0000-000000001501";
+  const IARA = "00000000-0000-0000-0000-000000001502";
+  const JOAO = "00000000-0000-0000-0000-000000001503";
+  let conv = "", outra = "", msg = "";
+  type Linhas<T> = { rows: T[] };
+  const q = async <T,>(u: string, sql: string) => ((await as(u, () => db.query<T>(sql))) as Linhas<T>).rows;
+
+  it("prepara dois amigos com conversa e um estranho com outra conversa", async () => {
+    await reaplicar("0013", "0014", "0015");
+    await db.exec(`insert into auth.users (id, email, raw_user_meta_data) values
+      ('${HUGO}', 'hugo@x.com', '{"username":"hugo","display_name":"Hugo","primary_language":"pt"}'),
+      ('${IARA}', 'iara@x.com', '{"username":"iara","display_name":"Iara","primary_language":"es"}'),
+      ('${JOAO}', 'joao@x.com', '{"username":"joao","display_name":"João","primary_language":"en"}');
+      insert into friendships (requester_id, addressee_id, status) values ('${HUGO}', '${IARA}', 'accepted'), ('${JOAO}', '${HUGO}', 'accepted');`);
+    conv = (await q<{ start_conversation: string }>(HUGO, `select start_conversation('${IARA}')`))[0].start_conversation;
+    outra = (await q<{ start_conversation: string }>(JOAO, `select start_conversation('${HUGO}')`))[0].start_conversation;
+    msg = (await q<{ id: string }>(HUGO, `insert into messages (conversation_id, sender_id, original_text, original_language) values ('${conv}','${HUGO}','Vamos amanhã?','pt') returning id`))[0].id;
+  });
+
+  it("responder: só a uma mensagem da mesma conversa, e a resposta não muda depois", async () => {
+    const r = (await q<{ id: string }>(IARA, `insert into messages (conversation_id, sender_id, original_text, original_language, reply_to) values ('${conv}','${IARA}','¡Sí!','es','${msg}') returning id`))[0].id;
+    await expect(as(JOAO, () => db.query(`insert into messages (conversation_id, sender_id, original_text, original_language, reply_to) values ('${outra}','${JOAO}','hi','en','${msg}')`))).rejects.toThrow(/resposta_invalida/);
+    await expect(as(IARA, () => db.query(`update messages set reply_to = null where id = '${r}'`))).rejects.toThrow(/coluna_bloqueada/);
+  });
+
+  it("reações: uma por pessoa, da lista; a conversa vem da mensagem; estranho não vê nem reage", async () => {
+    await q(IARA, `insert into message_reactions (message_id, user_id, conversation_id, emoji) values ('${msg}','${IARA}','${outra}','👍')
+      on conflict (message_id, user_id) do update set emoji = excluded.emoji`);
+    expect((await q<{ conversation_id: string }>(HUGO, `select conversation_id from message_reactions`))[0].conversation_id).toBe(conv);
+    await q(IARA, `insert into message_reactions (message_id, user_id, conversation_id, emoji) values ('${msg}','${IARA}','${conv}','❤️')
+      on conflict (message_id, user_id) do update set emoji = excluded.emoji`);
+    expect((await q<{ emoji: string }>(HUGO, `select emoji from message_reactions`)).map((r) => r.emoji)).toEqual(["❤️"]);
+    await expect(as(HUGO, () => db.query(`insert into message_reactions (message_id, user_id, conversation_id, emoji) values ('${msg}','${HUGO}','${conv}','🔥')`))).rejects.toThrow();
+    await expect(as(HUGO, () => db.query(`insert into message_reactions (message_id, user_id, conversation_id, emoji) values ('${msg}','${IARA}','${conv}','👍')`))).rejects.toThrow();
+    await expect(as(JOAO, () => db.query(`insert into message_reactions (message_id, user_id, conversation_id, emoji) values ('${msg}','${JOAO}','${outra}','👍')`))).rejects.toThrow();
+    expect(await q(JOAO, `select * from message_reactions`)).toHaveLength(0);
+    // Hugo não mexe na reação da Iara.
+    expect(await q(HUGO, `update message_reactions set emoji = '😢' where user_id = '${IARA}' returning emoji`)).toHaveLength(0);
+  });
+
+  it("mensagem apagada perde as reações e não recebe novas", async () => {
+    await q(HUGO, `update messages set deleted_at = now() where id = '${msg}'`);
+    expect((await q<{ emoji: string | null }>(IARA, `select emoji from message_reactions where message_id = '${msg}'`))[0].emoji).toBeNull();
+    await expect(as(IARA, () => db.query(`update message_reactions set emoji = '😂' where message_id = '${msg}'`))).rejects.toThrow(/mensagem_apagada/);
+  });
+
+  it("visto: a hora da leitura é a do servidor, não a do navegador", async () => {
+    await q(IARA, `update conversation_members set last_read_at = '2999-01-01' where conversation_id = '${conv}' and user_id = '${IARA}'`);
+    const r = (await q<{ futuro: boolean }>(HUGO, `select last_read_at > now() + interval '1 minute' futuro from conversation_members where conversation_id = '${conv}' and user_id = '${IARA}'`))[0];
+    expect(r.futuro).toBe(false);
+  });
+
+  it("canal da conversa (digitando): só membros; tópico estranho é recusado sem erro", async () => {
+    const pode = async (u: string, t: string) => (await q<{ ok: boolean }>(u, `select public.pode_usar_canal_da_conversa('${t}') ok`))[0].ok;
+    expect(await pode(IARA, `conversa:${conv}`)).toBe(true);
+    expect(await pode(JOAO, `conversa:${conv}`)).toBe(false);
+    expect(await pode(IARA, "conversa:nao-e-uuid")).toBe(false);
+    expect(await pode(IARA, `call:${conv}`)).toBe(false);
+  });
+
+  it("limitador aceita os baldes novos (notificar e áudio)", async () => {
+    const r = (await q<{ r: { ok: boolean } }>(HUGO, `select rate_limit_hit('notificar', 5, 60) r`))[0].r;
+    expect(r.ok).toBe(true);
+    expect((await q<{ r: { ok: boolean } }>(HUGO, `select rate_limit_hit('audio-dia', 5, 86400) r`))[0].r.ok).toBe(true);
+  });
+
+  it("funções novas fechadas: nada para visitante, gatilhos nem para quem está logado", async () => {
+    const abertas = await db.query<{ f: string }>(`select p.oid::regprocedure::text f from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = 'public' and (has_function_privilege('anon', p.oid, 'execute')
+        or (pg_get_function_result(p.oid) = 'trigger' and has_function_privilege('authenticated', p.oid, 'execute')))`);
+    expect(abertas.rows.map((r) => r.f)).toEqual([]);
+  });
+
+  it("a migration 0015 pode ser aplicada de novo sem erro", async () => {
+    await reaplicar("0015");
+  });
+});
+
+describe("notificações: inscrições de push (0016)", () => {
+  const LIA = "00000000-0000-0000-0000-000000001601";
+  const MAX = "00000000-0000-0000-0000-000000001602";
+  type Linhas<T> = { rows: T[] };
+  const q = async <T,>(u: string, sql: string) => ((await as(u, () => db.query<T>(sql))) as Linhas<T>).rows;
+  const P256 = "B" + "A".repeat(86); // 65 bytes em base64url
+  const AUTH = "C".repeat(22); // 16 bytes em base64url
+  const FCM = "https://fcm.googleapis.com/fcm/send/";
+  const registrar = (u: string, endpoint: string, p256 = P256, auth = AUTH) =>
+    q(u, `select registrar_push('${endpoint}', '${p256}', '${auth}')`);
+
+  it("prepara duas pessoas", async () => {
+    await reaplicar("0013", "0014", "0015", "0016");
+    await db.exec(`insert into auth.users (id, email, raw_user_meta_data) values
+      ('${LIA}', 'lia@x.com', '{"username":"lia","display_name":"Lia","primary_language":"pt"}'),
+      ('${MAX}', 'max@x.com', '{"username":"max","display_name":"Max","primary_language":"de"}');`);
+  });
+
+  it("registra o aparelho de quem está logado e cada um vê só os seus", async () => {
+    await registrar(LIA, FCM + "lia-1");
+    await registrar(MAX, "https://updates.push.services.mozilla.com/wpush/v2/max-1");
+    expect((await q<{ user_id: string }>(LIA, `select user_id from push_inscricoes`)).map((r) => r.user_id)).toEqual([LIA]);
+    expect((await q<{ endpoint: string }>(MAX, `select endpoint from push_inscricoes`))).toHaveLength(1);
+    // Registrar de novo o mesmo aparelho só troca as chaves.
+    await registrar(LIA, FCM + "lia-1", "B" + "Q".repeat(86));
+    expect((await q<{ p256dh: string }>(LIA, `select p256dh from push_inscricoes`)).map((r) => r.p256dh)).toEqual(["B" + "Q".repeat(86)]);
+  });
+
+  it("só aceita endereços dos serviços de push conhecidos, em https, e chaves no formato certo", async () => {
+    for (const e of ["https://evil.example.com/x", "http://fcm.googleapis.com/fcm/send/x", "https://fcm.googleapis.com.evil.com/x",
+      "https://web.push.apple.com.evil.com/x", "https://169.254.169.254/latest"]) {
+      await expect(registrar(LIA, e)).rejects.toThrow(/push_endpoint_conhecido/);
+    }
+    await registrar(LIA, "https://web.push.apple.com/abc");
+    await registrar(LIA, "https://wns2-par02p.notify.windows.com/w/?token=abc");
+    await expect(registrar(LIA, FCM + "x", "curta")).rejects.toThrow(/push_chaves_formato/);
+    await expect(registrar(LIA, FCM + "x", P256, "a'b")).rejects.toThrow();
+  });
+
+  it("o navegador não grava direto na tabela nem mexe no aparelho de outra pessoa", async () => {
+    await expect(as(LIA, () => db.query(`insert into push_inscricoes (user_id, endpoint, p256dh, auth) values ('${MAX}', '${FCM}falso', '${P256}', '${AUTH}')`))).rejects.toThrow();
+    await expect(as(LIA, () => db.query(`update push_inscricoes set user_id = '${LIA}'`))).rejects.toThrow();
+    expect(await q(LIA, `delete from push_inscricoes where user_id = '${MAX}' returning id`)).toHaveLength(0);
+    await q(LIA, `select remover_push('https://updates.push.services.mozilla.com/wpush/v2/max-1')`);
+    expect(await q(MAX, `select id from push_inscricoes`)).toHaveLength(1);
+  });
+
+  it("o mesmo navegador em outra conta passa para quem está logado agora", async () => {
+    await registrar(MAX, FCM + "lia-1");
+    expect((await q<{ endpoint: string }>(LIA, `select endpoint from push_inscricoes`)).map((r) => r.endpoint)).not.toContain(FCM + "lia-1");
+    expect((await q<{ endpoint: string }>(MAX, `select endpoint from push_inscricoes`)).map((r) => r.endpoint)).toContain(FCM + "lia-1");
+  });
+
+  it("no máximo 10 aparelhos por pessoa: o mais antigo sai", async () => {
+    await db.exec(`delete from push_inscricoes where user_id = '${LIA}';
+      insert into push_inscricoes (user_id, endpoint, p256dh, auth, criada_em)
+      select '${LIA}', '${FCM}velho-' || i, '${P256}', '${AUTH}', now() - (20 - i) * interval '1 day' from generate_series(1, 10) i;`);
+    await registrar(LIA, FCM + "novo");
+    const eps = (await q<{ endpoint: string }>(LIA, `select endpoint from push_inscricoes`)).map((r) => r.endpoint);
+    expect(eps).toHaveLength(10);
+    expect(eps).toContain(FCM + "novo");
+    expect(eps).not.toContain(FCM + "velho-1");
+  });
+
+  it("remover_push apaga o aparelho de quem está logado", async () => {
+    await q(LIA, `select remover_push('${FCM}novo')`);
+    expect((await q<{ endpoint: string }>(LIA, `select endpoint from push_inscricoes`)).map((r) => r.endpoint)).not.toContain(FCM + "novo");
+  });
+
+  it("visitante sem login não registra nada", async () => {
+    await expect(as(null, () => db.query(`select registrar_push('${FCM}anon', '${P256}', '${AUTH}')`))).rejects.toThrow(/not authenticated/);
+    await db.exec("set role anon;");
+    try {
+      await expect(db.query(`select registrar_push('${FCM}anon', '${P256}', '${AUTH}')`)).rejects.toThrow(/permission denied/);
+    } finally { await db.exec("reset role;"); }
+  });
+
+  it("apagar a conta apaga os aparelhos", async () => {
+    await db.exec(`delete from profiles where id = '${MAX}'`);
+    expect((await db.query(`select 1 from push_inscricoes where user_id = '${MAX}'`)).rows).toHaveLength(0);
+  });
+
+  it("a migration 0016 pode ser aplicada de novo sem erro", async () => {
+    await reaplicar("0016");
+  });
+});
+
+describe("mensagens de voz (0017)", () => {
+  const NINA = "00000000-0000-0000-0000-000000001701";
+  const OTTO = "00000000-0000-0000-0000-000000001702";
+  const PIA = "00000000-0000-0000-0000-000000001703";
+  type Linhas<T> = { rows: T[] };
+  const q = async <T,>(u: string, sql: string) => ((await as(u, () => db.query<T>(sql))) as Linhas<T>).rows;
+  let conv = "", msg = "";
+  const audio = (u: string, nome: string) => `${u}/${nome}`;
+  const enviar = (u: string, caminho: string | null, seg: number | null, texto = "", extra = "") =>
+    q<{ id: string }>(u, `insert into messages (conversation_id, sender_id, original_text, original_language, audio_path, audio_segundos${extra ? ", image_path" : ""})
+      values ('${conv}', '${u}', '${texto}', 'pt', ${caminho ? `'${caminho}'` : "null"}, ${seg ?? "null"}${extra ? `, '${extra}'` : ""}) returning id`);
+
+  it("prepara dois amigos com conversa e uma estranha", async () => {
+    await reaplicar("0013", "0014", "0015", "0016", "0017");
+    await db.exec(`insert into auth.users (id, email, raw_user_meta_data) values
+      ('${NINA}', 'nina@x.com', '{"username":"nina","display_name":"Nina","primary_language":"pt"}'),
+      ('${OTTO}', 'otto@x.com', '{"username":"otto","display_name":"Otto","primary_language":"de"}'),
+      ('${PIA}', 'pia@x.com', '{"username":"pia","display_name":"Pia","primary_language":"it"}');
+      insert into friendships (requester_id, addressee_id, status) values ('${NINA}', '${OTTO}', 'accepted');`);
+    conv = (await q<{ start_conversation: string }>(NINA, `select start_conversation('${OTTO}')`))[0].start_conversation;
+  });
+
+  it("mensagem de voz: texto vazio vale com áudio da própria pasta e de 1 a 120 s", async () => {
+    msg = (await enviar(NINA, audio(NINA, "abc123.webm"), 12))[0].id;
+    await enviar(NINA, audio(NINA, "abc124.m4a"), 120);
+    await enviar(NINA, audio(NINA, "abc125.ogg"), 1);
+    await expect(enviar(NINA, audio(OTTO, "x.webm"), 5)).rejects.toThrow(/messages_audio_formato/);
+    await expect(enviar(NINA, audio(NINA, "x.mp3"), 5)).rejects.toThrow(/messages_audio_formato/);
+    await expect(enviar(NINA, audio(NINA, "../x.webm"), 5)).rejects.toThrow(/messages_audio_formato/);
+    await expect(enviar(NINA, audio(NINA, "x.webm"), 0)).rejects.toThrow(/messages_audio_formato/);
+    await expect(enviar(NINA, audio(NINA, "x.webm"), 121)).rejects.toThrow(/messages_audio_formato/);
+    await expect(enviar(NINA, audio(NINA, "x.webm"), null)).rejects.toThrow(/messages_audio_formato/);
+    await expect(enviar(NINA, null, null)).rejects.toThrow(/messages_conteudo/);
+    await expect(enviar(NINA, audio(NINA, "x.webm"), 5, "", `${NINA}/foto1.jpg`)).rejects.toThrow(/messages_audio_formato/);
+  });
+
+  it("o áudio não pode ser trocado; a transcrição pode ser corrigida por quem enviou", async () => {
+    await expect(q(NINA, `update messages set audio_path = '${audio(NINA, "outro.webm")}' where id = '${msg}'`)).rejects.toThrow(/coluna_bloqueada/);
+    await expect(q(NINA, `update messages set audio_segundos = 99 where id = '${msg}'`)).rejects.toThrow(/coluna_bloqueada/);
+    await expect(q(NINA, `update messages set original_language = 'de' where id = '${msg}'`)).rejects.toThrow(/coluna_bloqueada/);
+    const r = await q<{ edited_at: string | null }>(NINA, `update messages set original_text = 'Bom dia' where id = '${msg}' returning edited_at`);
+    expect(r[0].edited_at).not.toBeNull();
+    expect(await q(OTTO, `update messages set original_text = 'x' where id = '${msg}' returning id`)).toHaveLength(0);
+  });
+
+  it("o servidor grava a transcrição e o idioma detectado sem marcar \"editada\"", async () => {
+    const m2 = (await enviar(NINA, audio(NINA, "srv1.webm"), 3))[0].id;
+    // O servidor grava com a chave de serviço (no Supabase ela ignora a RLS; aqui, o superusuário faz esse papel).
+    await db.exec(`update messages set original_text = 'Guten Tag', original_language = 'de' where id = '${m2}'`);
+    const r = (await q<{ original_text: string; original_language: string; edited_at: string | null }>(OTTO, `select original_text, original_language, edited_at from messages where id = '${m2}'`))[0];
+    expect(r).toEqual({ original_text: "Guten Tag", original_language: "de", edited_at: null });
+  });
+
+  it("apagar a mensagem limpa o áudio para todos", async () => {
+    await q(NINA, `update messages set deleted_at = now() where id = '${msg}'`);
+    const r = (await q<{ audio_path: string | null; audio_segundos: number | null; original_text: string }>(OTTO, `select audio_path, audio_segundos, original_text from messages where id = '${msg}'`))[0];
+    expect(r).toEqual({ audio_path: null, audio_segundos: null, original_text: "" });
+  });
+
+  it("Storage: envia só na própria pasta, com nome e extensão certos; ouve só quem está na conversa", async () => {
+    const subir = (u: string, nome: string) => as(u, () => db.query(`insert into storage.objects (bucket_id, name, owner) values ('audios-chat', '${nome}', '${u}')`));
+    await subir(NINA, audio(NINA, "st1.webm"));
+    await expect(subir(NINA, audio(OTTO, "st2.webm"))).rejects.toThrow();
+    await expect(subir(NINA, audio(NINA, "st3.mp3"))).rejects.toThrow();
+    await expect(subir(NINA, audio(NINA, "ST4.webm"))).rejects.toThrow();
+    await enviar(NINA, audio(NINA, "st1.webm"), 4);
+    const ver = (u: string) => q(u, `select name from storage.objects where bucket_id = 'audios-chat' and name = '${audio(NINA, "st1.webm")}'`);
+    expect(await ver(OTTO)).toHaveLength(1);
+    expect(await ver(PIA)).toHaveLength(0);
+    // Já usado numa mensagem: não pode ser enviado de novo com o mesmo nome.
+    await db.exec(`delete from storage.objects where name = '${audio(NINA, "st1.webm")}'`);
+    await expect(subir(NINA, audio(NINA, "st1.webm"))).rejects.toThrow();
+    // Outra pessoa não apaga o áudio da Nina.
+    await subir(NINA, audio(NINA, "st5.webm"));
+    expect(await q(OTTO, `delete from storage.objects where name = '${audio(NINA, "st5.webm")}' returning id`)).toHaveLength(0);
+  });
+
+  it("no máximo 100 áudios por dia por pessoa", async () => {
+    await db.exec(`insert into storage.objects (bucket_id, name, owner) select 'audios-chat', '${OTTO}/cota' || i || '.webm', '${OTTO}' from generate_series(1, 100) i`);
+    await expect(as(OTTO, () => db.query(`insert into storage.objects (bucket_id, name, owner) values ('audios-chat', '${OTTO}/cota101.webm', '${OTTO}')`))).rejects.toThrow();
+  });
+
+  it("a lista de conversas mostra \"🎤 Mensagem de voz\"", async () => {
+    await enviar(NINA, audio(NINA, "ultima.webm"), 7);
+    const r = (await q<{ last_text: string }>(OTTO, `select last_text from conversation_overview() where conversation_id = '${conv}'`))[0];
+    expect(r.last_text).toBe("🎤 Mensagem de voz");
+  });
+
+  it("funções novas fechadas para visitante; gatilhos nem para quem está logado", async () => {
+    const abertas = await db.query<{ f: string }>(`select p.oid::regprocedure::text f from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = 'public' and (has_function_privilege('anon', p.oid, 'execute')
+        or (pg_get_function_result(p.oid) = 'trigger' and has_function_privilege('authenticated', p.oid, 'execute')))`);
+    expect(abertas.rows.map((r) => r.f)).toEqual([]);
+  });
+
+  it("a migration 0017 pode ser aplicada de novo sem erro", async () => {
+    await reaplicar("0017");
+  });
+});
+
+describe("conversas em grupo (0018)", () => {
+  const RUI = "00000000-0000-0000-0000-000000001801";
+  const SOL = "00000000-0000-0000-0000-000000001802";
+  const TEO = "00000000-0000-0000-0000-000000001803";
+  const UMA = "00000000-0000-0000-0000-000000001804";
+  const VAL = "00000000-0000-0000-0000-000000001805";
+  type Linhas<T> = { rows: T[] };
+  const q = async <T,>(u: string, sql: string) => ((await as(u, () => db.query<T>(sql))) as Linhas<T>).rows;
+  const criar = async (u: string, nome: string, membros: string[]) =>
+    (await q<{ id: string }>(u, `select criar_grupo('${nome}', array[${membros.map((m) => `'${m}'`).join(",")}]::uuid[]) id`))[0].id;
+  const enviar = async (u: string, conv: string, texto: string) =>
+    (await q<{ id: string }>(u, `insert into messages (conversation_id, sender_id, original_text, original_language) values ('${conv}', '${u}', '${texto}', 'pt') returning id`))[0].id;
+  let grupo = "", antiga = "";
+
+  it("prepara o Rui, amigo de todos, e os outros sem amizade entre si", async () => {
+    await reaplicar("0013", "0014", "0015", "0016", "0017", "0018");
+    await db.exec(`insert into auth.users (id, email, raw_user_meta_data) values
+      ('${RUI}', 'rui@x.com', '{"username":"rui","display_name":"Rui","primary_language":"pt"}'),
+      ('${SOL}', 'sol@x.com', '{"username":"sol","display_name":"Sol","primary_language":"es"}'),
+      ('${TEO}', 'teo@x.com', '{"username":"teo","display_name":"Teo","primary_language":"en"}'),
+      ('${UMA}', 'uma@x.com', '{"username":"uma","display_name":"Uma","primary_language":"it"}'),
+      ('${VAL}', 'val@x.com', '{"username":"val","display_name":"Val","primary_language":"de"}');
+      insert into friendships (requester_id, addressee_id, status) values
+        ('${RUI}', '${SOL}', 'accepted'), ('${RUI}', '${TEO}', 'accepted'), ('${RUI}', '${UMA}', 'accepted'), ('${RUI}', '${VAL}', 'accepted');`);
+  });
+
+  it("criar grupo: nome de 1 a 60 caracteres e de 2 a 3 amigos", async () => {
+    await expect(criar(RUI, "  ", [SOL, TEO])).rejects.toThrow(/nome_invalido/);
+    await expect(criar(RUI, "x".repeat(61), [SOL, TEO])).rejects.toThrow(/nome_invalido/);
+    await expect(criar(RUI, "Viagem", [SOL])).rejects.toThrow(/membros_invalidos/);
+    await expect(criar(RUI, "Viagem", [SOL, SOL, RUI])).rejects.toThrow(/membros_invalidos/);
+    await expect(criar(RUI, "Viagem", [SOL, TEO, UMA, VAL])).rejects.toThrow(/membros_invalidos/);
+    // Sol não é amiga do Teo: ela não cria grupo com ele.
+    await expect(criar(SOL, "Viagem", [RUI, TEO])).rejects.toThrow(/membros_invalidos/);
+    grupo = await criar(RUI, "  Viagem  ", [SOL, TEO]);
+    const membros = await db.query<{ user_id: string }>(`select user_id from conversation_members where conversation_id = '${grupo}' order by user_id`);
+    expect(membros.rows.map((r) => r.user_id)).toEqual([RUI, SOL, TEO]);
+    expect((await db.query<{ nome: string }>(`select nome from conversations where id = '${grupo}'`)).rows[0].nome).toBe("Viagem");
+  });
+
+  it("ninguém grava direto em conversas e membros: só pelas funções", async () => {
+    await expect(q(RUI, `insert into conversations (grupo, nome) values (true, 'Falso')`)).rejects.toThrow();
+    await expect(q(RUI, `insert into conversation_members (conversation_id, user_id) values ('${grupo}', '${VAL}')`)).rejects.toThrow();
+    expect(await q(RUI, `update conversations set nome = 'Outro' where id = '${grupo}' returning id`)).toHaveLength(0);
+    expect(await q(RUI, `delete from conversation_members where conversation_id = '${grupo}' returning user_id`)).toHaveLength(0);
+  });
+
+  it("a lista mostra o grupo com nome, membros e quem mandou a última mensagem", async () => {
+    await new Promise((r) => setTimeout(r, 5)); // relógio de milissegundo da pglite (veja "adicionar")
+    antiga = await enviar(SOL, grupo, "Hola a todos");
+    const r = (await q<{ grupo: boolean; nome: string; membros: number; other_id: string | null; last_text: string; last_sender_name: string; unread: number }>(TEO,
+      `select grupo, nome, membros, other_id, last_text, last_sender_name, unread from lista_de_conversas() where conversation_id = '${grupo}'`))[0];
+    expect(r).toEqual({ grupo: true, nome: "Viagem", membros: 3, other_id: null, last_text: "Hola a todos", last_sender_name: "Sol", unread: 1 });
+    // A lista antiga (do site que ainda estiver no ar durante a publicação) não mostra grupos.
+    expect(await q(TEO, `select 1 from conversation_overview() where conversation_id = '${grupo}'`)).toHaveLength(0);
+    expect(await q(VAL, `select 1 from lista_de_conversas() where conversation_id = '${grupo}'`)).toHaveLength(0);
+    expect(await q(VAL, `select 1 from messages where conversation_id = '${grupo}'`)).toHaveLength(0);
+  });
+
+  it("start_conversation continua achando só a conversa 1:1", async () => {
+    const um = (await q<{ id: string }>(RUI, `select start_conversation('${SOL}') id`))[0].id;
+    expect(um).not.toBe(grupo);
+    expect((await q<{ id: string }>(SOL, `select start_conversation('${RUI}') id`))[0].id).toBe(um);
+  });
+
+  it("adicionar: só amigo de quem adiciona; quem entra vê só o que veio depois", async () => {
+    await db.exec(`insert into message_translations (message_id, target_language, translated_text, provider) values ('${antiga}', 'it', 'Ciao a tutti', 'teste')`);
+    await expect(q(VAL, `select adicionar_ao_grupo('${grupo}', '${VAL}')`)).rejects.toThrow(/grupo_invalido/);
+    await expect(q(SOL, `select adicionar_ao_grupo('${grupo}', '${UMA}')`)).rejects.toThrow(/membros_invalidos/);
+    await q(RUI, `select adicionar_ao_grupo('${grupo}', '${UMA}')`);
+    // O relógio da pglite tem resolução de milissegundo: sem a pausa, a mensagem pode sair com a mesma hora da entrada.
+    await new Promise((r) => setTimeout(r, 5));
+    const nova = await enviar(TEO, grupo, "Welcome Uma");
+    const vistas = await q<{ id: string }>(UMA, `select id from messages where conversation_id = '${grupo}'`);
+    expect(vistas.map((m) => m.id)).toEqual([nova]);
+    expect(await q(UMA, `select 1 from message_translations where message_id = '${antiga}'`)).toHaveLength(0);
+    expect(await q(SOL, `select 1 from message_translations where message_id = '${antiga}'`)).toHaveLength(1);
+    const lista = (await q<{ last_text: string; unread: number }>(UMA, `select last_text, unread from lista_de_conversas() where conversation_id = '${grupo}'`))[0];
+    expect(lista).toEqual({ last_text: "Welcome Uma", unread: 1 });
+  });
+
+  it("no máximo 4 pessoas no grupo", async () => {
+    await expect(q(RUI, `select adicionar_ao_grupo('${grupo}', '${VAL}')`)).rejects.toThrow(/grupo_cheio/);
+  });
+
+  it("renomear: qualquer pessoa do grupo, com nome válido", async () => {
+    await q(SOL, `select renomear_grupo('${grupo}', ' Férias ')`);
+    expect((await db.query<{ nome: string }>(`select nome from conversations where id = '${grupo}'`)).rows[0].nome).toBe("Férias");
+    await expect(q(SOL, `select renomear_grupo('${grupo}', '')`)).rejects.toThrow(/nome_invalido/);
+    await expect(q(VAL, `select renomear_grupo('${grupo}', 'Meu')`)).rejects.toThrow(/grupo_invalido/);
+    const um = (await q<{ id: string }>(RUI, `select start_conversation('${SOL}') id`))[0].id;
+    await expect(q(RUI, `select renomear_grupo('${um}', 'Dupla')`)).rejects.toThrow(/grupo_invalido/);
+  });
+
+  it("chamada no grupo: liga para quem não é amigo e convida os outros já enquanto toca", async () => {
+    // Teo não é amigo da Uma, mas os dois estão no grupo.
+    const call = (await q<{ id: string }>(TEO, `insert into calls (conversation_id, caller_id, callee_id) values ('${grupo}', '${TEO}', '${UMA}') returning id`))[0].id;
+    await q(TEO, `insert into call_invites (call_id, user_id, invited_by) values ('${call}', '${SOL}', '${TEO}')`);
+    // Val não está no grupo nem é amigo do Teo.
+    await expect(q(TEO, `insert into call_invites (call_id, user_id, invited_by) values ('${call}', '${VAL}', '${TEO}')`)).rejects.toThrow();
+    await q(TEO, `insert into call_invites (call_id, user_id, invited_by) values ('${call}', '${RUI}', '${TEO}')`);
+    expect(await q(SOL, `select id from calls where id = '${call}'`)).toHaveLength(1);
+    // Fora do grupo nada muda: na conversa 1:1, só convida com a chamada atendida.
+    const um = (await q<{ id: string }>(RUI, `select start_conversation('${VAL}') id`))[0].id;
+    const c2 = (await q<{ id: string }>(RUI, `insert into calls (conversation_id, caller_id, callee_id) values ('${um}', '${RUI}', '${VAL}') returning id`))[0].id;
+    await expect(q(RUI, `insert into call_invites (call_id, user_id, invited_by) values ('${c2}', '${SOL}', '${RUI}')`)).rejects.toThrow();
+    // Quem não está na conversa não liga por ela.
+    await expect(q(VAL, `insert into calls (conversation_id, caller_id, callee_id) values ('${grupo}', '${VAL}', '${RUI}')`)).rejects.toThrow();
+  });
+
+  it("bloqueio entre duas pessoas não trava o grupo; não entra quem foi bloqueado por alguém do grupo", async () => {
+    await q(SOL, `insert into blocks (blocker_id, blocked_id) values ('${SOL}', '${TEO}')`);
+    await enviar(TEO, grupo, "Still here");
+    await enviar(SOL, grupo, "Yo también");
+    // Teo não liga para a Sol (bloqueio), nem no grupo.
+    await expect(q(TEO, `insert into calls (conversation_id, caller_id, callee_id) values ('${grupo}', '${TEO}', '${SOL}')`)).rejects.toThrow();
+    // Sol saiu; Val bloqueou o Teo: o Rui não consegue pôr a Val no grupo (mensagem sem revelar o motivo).
+    await q(SOL, `select * from sair_do_grupo('${grupo}')`);
+    await q(VAL, `insert into blocks (blocker_id, blocked_id) values ('${VAL}', '${TEO}')`);
+    await expect(q(RUI, `select adicionar_ao_grupo('${grupo}', '${VAL}')`)).rejects.toThrow(/membros_invalidos/);
+    await expect(criar(RUI, "Outro", [VAL, TEO])).rejects.toThrow(/membros_invalidos/);
+    await db.exec(`delete from blocks where blocker_id in ('${SOL}', '${VAL}')`);
+  });
+
+  it("sair: quem saiu não vê mais nada; o último a sair apaga o grupo e recebe os arquivos para apagar", async () => {
+    expect(await q(SOL, `select 1 from messages where conversation_id = '${grupo}'`)).toHaveLength(0);
+    await expect(q(SOL, `select * from sair_do_grupo('${grupo}')`)).rejects.toThrow(/grupo_invalido/);
+    await q(UMA, `insert into messages (conversation_id, sender_id, original_text, original_language, image_path) values ('${grupo}', '${UMA}', '', 'it', '${UMA}/foto1.jpg')`);
+    await q(UMA, `insert into messages (conversation_id, sender_id, original_text, original_language, audio_path, audio_segundos) values ('${grupo}', '${UMA}', '', 'it', '${UMA}/voz1.webm', 3)`);
+    expect(await q(RUI, `select * from sair_do_grupo('${grupo}')`)).toHaveLength(0);
+    expect(await q(TEO, `select * from sair_do_grupo('${grupo}')`)).toHaveLength(0);
+    const arquivos = await q<{ bucket: string; caminho: string }>(UMA, `select * from sair_do_grupo('${grupo}') order by bucket`);
+    expect(arquivos).toEqual([{ bucket: "audios-chat", caminho: `${UMA}/voz1.webm` }, { bucket: "fotos-chat", caminho: `${UMA}/foto1.jpg` }]);
+    expect((await db.query(`select 1 from conversations where id = '${grupo}'`)).rows).toHaveLength(0);
+    expect((await db.query(`select 1 from messages where conversation_id = '${grupo}'`)).rows).toHaveLength(0);
+    // Conversa 1:1 não tem "sair".
+    const um = (await q<{ id: string }>(RUI, `select start_conversation('${SOL}') id`))[0].id;
+    await expect(q(RUI, `select * from sair_do_grupo('${um}')`)).rejects.toThrow(/grupo_invalido/);
+  });
+
+  it("no máximo 20 grupos criados por dia", async () => {
+    await db.exec(`insert into conversations (grupo, nome, criada_por) select true, 'g' || i, '${RUI}' from generate_series(1, 19) i`);
+    await criar(RUI, "Mais um", [SOL, TEO]);
+    await expect(criar(RUI, "Demais", [SOL, TEO])).rejects.toThrow(/rate_limited/);
+  });
+
+  it("funções novas fechadas para visitante; gatilhos nem para quem está logado", async () => {
+    const abertas = await db.query<{ f: string }>(`select p.oid::regprocedure::text f from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = 'public' and (has_function_privilege('anon', p.oid, 'execute')
+        or (pg_get_function_result(p.oid) = 'trigger' and has_function_privilege('authenticated', p.oid, 'execute')))`);
+    expect(abertas.rows.map((r) => r.f)).toEqual([]);
+  });
+
+  it("a migration 0018 pode ser aplicada de novo sem erro", async () => {
+    await reaplicar("0018");
+  });
+});

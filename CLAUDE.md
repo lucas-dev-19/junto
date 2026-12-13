@@ -1,6 +1,6 @@
 # Junto — regras do projeto
 
-Chat 1:1 e chamadas de voz e vídeo (1:1 ou grupo de até 4) com tradução automática. O vídeo vai direto por WebRTC em malha; só o áudio é traduzido, com uma sessão Gemini por interlocutor.
+Chat 1:1 e em grupo (até 4 pessoas) e chamadas de voz e vídeo (1:1 ou grupo de até 4) com tradução automática. O vídeo vai direto por WebRTC em malha; só o áudio é traduzido, com uma sessão Gemini por interlocutor.
 Next.js 15 (App Router) · React 19 · TypeScript · Tailwind 4 · Supabase · WebRTC · Google Gemini.
 Toda a interface e toda a comunicação com o Lucas são em português do Brasil. O projeto deve continuar 100% gratuito.
 
@@ -118,7 +118,7 @@ Na dúvida se algo custa, pergunte antes de fazer.
 
 ## 7. Segredos
 
-- `GEMINI_API_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `CLOUDFLARE_TURN_KEY_ID` e `CLOUDFLARE_TURN_API_TOKEN` são só do servidor. `SUPABASE_ACCESS_TOKEN`, `VERCEL_TOKEN` e `CLOUDFLARE_API_TOKEN` são só do computador do Lucas e dos segredos do GitHub.
+- `GEMINI_API_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `CLOUDFLARE_TURN_KEY_ID`, `CLOUDFLARE_TURN_API_TOKEN` e `VAPID_PRIVATE_KEY` são só do servidor. `NEXT_PUBLIC_VAPID_PUBLIC_KEY` é pública de propósito (o navegador a entrega ao serviço de push). `SUPABASE_ACCESS_TOKEN`, `VERCEL_TOKEN` e `CLOUDFLARE_API_TOKEN` são só do computador do Lucas e dos segredos do GitHub.
 - O repositório é público: nada secreto pode entrar em código, teste, documentação, issue ou descrição de PR.
 - Nunca use o prefixo `NEXT_PUBLIC_` em segredo. Esse prefixo envia o valor para o navegador.
 - Nunca faça commit de `.env`, `.env.local` ou de qualquer `.env.*`; só `.env.example` entra no Git.
@@ -127,7 +127,8 @@ Na dúvida se algo custa, pergunte antes de fazer.
 - Banco: toda função nova numa migration leva `revoke execute on function ... from public, anon` e `grant execute ... to authenticated` (função de gatilho: revoke também de `authenticated`, ela dispara mesmo sem a permissão; 0014) (o teste "nenhuma função do banco roda para visitante sem login" reprova se faltar). Função SECURITY DEFINER sempre com `set search_path` e usando `auth.uid()`, nunca um id que venha do navegador. Data, código ou estado que o navegador não deve escolher é definido por trigger (`forcar_campos_do_servidor`, 0013).
 - O GitHub procura segredos em todo push e bloqueia o push que tiver um (secret scanning com push protection), avisa de dependência com falha (Dependabot) e analisa o código (CodeQL). Falha de segurança é avisada em particular pelo GitHub (`SECURITY.md`).
 - Workflow Funcionários: o código dos funcionários só roda no job sem permissão de escrita; o job que escreve não roda nada do repositório. Não junte os dois.
-- Código que lê segredo fica em rotas de API ou em `src/lib/gemini/server.ts` e `src/lib/ice.ts`. Esses arquivos nunca são importados por componente `"use client"`.
+- Código que lê segredo fica em rotas de API ou em `src/lib/gemini/server.ts`, `src/lib/ice.ts` e `src/lib/push.ts`. Esses arquivos nunca são importados por componente `"use client"` (`tests/seguranca.test.ts` confere).
+- Notificações (0016): o navegador só diz o que aconteceu (`/api/notificacoes`); o servidor confere no banco, com o login de quem pediu, que foi a própria pessoa e que é recente, e monta o aviso. O aviso vai cifrado (RFC 8291) e só para os serviços de push conhecidos (Google, Mozilla, Apple, Microsoft), a mesma lista no banco e em `src/lib/push.ts`. O service worker (`public/sw.js`) não guarda nada em cache. O par VAPID do site nunca é trocado.
 
 ## 8. Inteligência artificial (Google Gemini)
 
@@ -157,6 +158,8 @@ Na dúvida se algo custa, pergunte antes de fazer.
 - Celular: uma coluna só. A lista de conversas aparece só em `/`; as outras telas ocupam a tela toda, e as abas ficam embaixo.
 - Foto de perfil: o banco guarda só o caminho (`<id>/<nome>.jpg`) no bucket `avatars`, nunca uma URL livre.
 - Mensagens (0012): só quem enviou edita ou apaga. Apagar é para todos e limpa texto e foto (fica "Mensagem apagada"); editar marca `edited_at` e apaga as traduções antigas. Fotos do chat ficam no bucket **privado** `fotos-chat`, na pasta de quem enviou (`<id>/<nome>.jpg`), reduzidas no navegador para no máximo 1600 px; a tela abre por link temporário (`createSignedUrls`). Mensagem apagada ou só com foto não vai para o tradutor.
+- Mensagens de voz (0017): áudio no bucket **privado** `audios-chat` (`<id>/<nome>.webm|m4a|ogg`, até 2 MB, 120 s e 100 por dia), aberto por link temporário. O servidor transcreve (`/api/audio/transcrever`, uma vez por mensagem, teto `LIMITE_DIARIO.mensagensDeVoz`) e grava o texto e o idioma falado com a chave de serviço; a tradução segue o caminho do texto. O áudio não pode ser trocado; apagar a mensagem apaga o arquivo.
+- Grupos (0018): até 4 pessoas, criados só com amigos de quem cria. Criar, adicionar, sair e renomear só pelas funções do banco (`criar_grupo`, `adicionar_ao_grupo`, `sair_do_grupo`, `renomear_grupo`); `conversations` e `conversation_members` não aceitam insert, update ou delete do navegador. Quem entra vê só o que veio depois de `joined_at` (`pode_ver_mensagem`, também em traduções, reações, fotos e áudios). Bloqueio não trava o grupo (`conversation_has_blocked_pair` é falso no grupo); a conversa 1:1 continua travada e `start_conversation` acha só a 1:1. O último a sair apaga o grupo, e `/api/grupos/sair` apaga os arquivos. A lista de conversas é `lista_de_conversas()`; `conversation_overview()` ficou só para a versão anterior do site durante a publicação.
 - Página inicial e SEO: sem login, `/` mostra a apresentação (`src/app/apresentacao`, por rewrite no middleware); com login, as conversas. O padrão do site é `noindex` (layout raiz). Só a apresentação, `/privacidade` e `/termos` pedem indexação; página pública nova entra em `PAGINAS_INDEXAVEIS` (`src/lib/site.ts`), no `PUBLIC` do middleware e no teste `tests/site.test.ts`. A apresentação, os termos e os dados estruturados só dizem o que o Junto faz de verdade: nada de nota, depoimento, empresa, endereço ou contato inventado. O código do Google Search Console fica na variável `GOOGLE_SITE_VERIFICATION` da Vercel, nunca no código.
 - Não instale dependência sem necessidade.
 - Atualize a documentação quando mudar o comportamento:
@@ -195,7 +198,7 @@ Na dúvida se algo custa, pergunte antes de fazer.
 | `npm run typecheck` / `npm test` / `npm run build` | verificações obrigatórias |
 | `npm run semana` | mostra o nome da branch da semana |
 | `npm run migrations:verificar` | confere os nomes das migrations |
-| `npm run contas:teste` | cria ou repara duas contas de teste, em português e espanhol, já amigas e com conversa aberta, no Supabase TESTE |
+| `npm run contas:teste` | cria ou repara três contas de teste, em português, espanhol e inglês, já amigas entre si e com conversa aberta, no Supabase TESTE |
 | `npm run testar:gemini` | testa o Gemini real com a chave do `.env.local` |
 | `npm run email:configurar` | assunto e texto dos e-mails do login ("Senha Junto") nos dois Supabase e, se houver `SMTP_*` no `.env.local`, o servidor de envio |
 | `npm run publicar:checar` / `npm run publicar:configurar` | confere os tokens / faz a configuração inicial da publicação |

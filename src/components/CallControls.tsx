@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { notificar } from "@/lib/push-cliente";
 import { LANGUAGES } from "@/lib/languages";
 import type { Profile } from "@/lib/types";
 import { Avatar } from "./ui";
@@ -103,6 +104,7 @@ export function InviteSheet({ callId, meId, excludeIds, slotsLeft, onInvited, on
     const { error } = await supabase.from("call_invites").insert({ call_id: callId, user_id: p.id, invited_by: meId });
     if (error) { setMsg("Não foi possível convidar agora. Tente de novo em instantes."); return; }
     setSent((s) => [...s, p.id]);
+    notificar({ tipo: "convite_chamada", id: callId, para: p.id });
     onInvited();
   }
   const remaining = slotsLeft - sent.length;

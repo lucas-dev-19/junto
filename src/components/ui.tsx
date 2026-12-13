@@ -1,6 +1,7 @@
 "use client";
 import { forwardRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes } from "react";
 import { corDoAvatar, urlDaFoto } from "@/lib/avatar";
+import { Icone } from "./Icone";
 
 export { COR_AVATAR_PADRAO, corDoAvatar } from "@/lib/avatar";
 
@@ -19,6 +20,15 @@ export const Field = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputE
       </label>
     );
   });
+
+/** Avatar de grupo: o ícone de pessoas sobre a cor clara da marca. */
+export function AvatarDoGrupo({ size = 40 }: { size?: number }) {
+  return (
+    <span aria-hidden className="inline-flex shrink-0 items-center justify-center rounded-full bg-marca-clara text-realce" style={{ width: size, height: size }}>
+      <Icone nome="people" className="h-[55%] w-[55%]" />
+    </span>
+  );
+}
 
 /** Foto de perfil quando existe; senão a inicial sobre a cor escolhida. Se a foto não carregar, volta para a inicial. */
 export function Avatar({ name, color, photo, size = 40 }: { name: string; color?: string | null; photo?: string | null; size?: number }) {

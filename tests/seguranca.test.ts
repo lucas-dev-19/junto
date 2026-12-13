@@ -28,7 +28,14 @@ describe("Content-Security-Policy", () => {
   it("conexões só com o próprio site, o Supabase do projeto e o Gemini", () => {
     expect(diretiva(csp, "connect-src")).toEqual(["'self'", "https://projeto.supabase.co", "wss://projeto.supabase.co", "https://generativelanguage.googleapis.com", "wss://generativelanguage.googleapis.com"]);
     expect(diretiva(csp, "img-src")).toEqual(["'self'", "data:", "blob:", "https://projeto.supabase.co"]);
+    // Mensagens de voz tocam pelo link temporário do Storage do Supabase.
+    expect(diretiva(csp, "media-src")).toEqual(["'self'", "blob:", "https://projeto.supabase.co"]);
     expect(csp).not.toMatch(/\*/);
+  });
+
+  it("no build de produção em http://localhost não força https (o site publicado continua forçando)", () => {
+    expect(politicaDeSeguranca({ nonce: "n", https: false })).not.toContain("upgrade-insecure-requests");
+    expect(politicaDeSeguranca({ nonce: "n" })).toContain("upgrade-insecure-requests");
   });
 
   it("em desenvolvimento libera eval e o websocket do recarregamento, e não força https", () => {
@@ -88,10 +95,27 @@ describe("pedido do próprio site (CSRF)", () => {
     expect(pedidoDoProprioSite(cab({ origin: "https://mal.example", host: "junto-omega.vercel.app" }))).toBe(false);
     expect(pedidoDoProprioSite(cab({ origin: "lixo", host: "junto-omega.vercel.app" }))).toBe(false);
   });
-  it("todas as rotas de API com login conferem a origem", async () => {
-    const { readFileSync } = await import("node:fs");
-    for (const r of ["translate", "calls/translation-session", "ice", "conta/dados", "conta/excluir"]) {
-      expect(readFileSync(`src/app/api/${r}/route.ts`, "utf8"), r).toContain("pedidoDoProprioSite(req.headers)");
+  it("todas as rotas de API com login conferem a origem (achadas sozinhas: rota nova não escapa)", async () => {
+    const { readFileSync, readdirSync } = await import("node:fs");
+    const rotas = (readdirSync("src/app/api", { recursive: true }) as string[])
+      .map((f) => f.replace(/\\/g, "/")).filter((f) => f.endsWith("/route.ts")).map((f) => f.replace(/\/route\.ts$/, ""));
+    // /api/health é pública (sem login) e só responde GET.
+    const comLogin = rotas.filter((r) => r !== "health");
+    expect(comLogin).toEqual(expect.arrayContaining(["translate", "calls/translation-session", "ice", "conta/dados", "conta/excluir", "notificacoes"]));
+    for (const r of comLogin) expect(readFileSync(`src/app/api/${r}/route.ts`, "utf8"), r).toContain("pedidoDoProprioSite(req.headers)");
+  });
+});
+
+describe("segredos só no servidor", () => {
+  it("nenhum arquivo do navegador (\"use client\") importa os arquivos que leem segredos", async () => {
+    const { readFileSync, readdirSync } = await import("node:fs");
+    const SO_SERVIDOR = [/lib\/push["']/, /lib\/ice["']/, /gemini\/server["']/, /supabase\/server["']/];
+    const arquivos = (readdirSync("src", { recursive: true }) as string[]).map((f) => f.split(String.fromCharCode(92)).join("/")).filter((f) => /\.tsx?$/.test(f));
+    const cliente = arquivos.filter((f) => /^\s*["']use client["']/.test(readFileSync(`src/${f}`, "utf8")));
+    expect(cliente.length).toBeGreaterThan(10);
+    for (const f of cliente) {
+      const importacoes = readFileSync(`src/${f}`, "utf8").split("\n").filter((l) => /^\s*import\s/.test(l) && !/^\s*import\s+type\s/.test(l));
+      for (const proibido of SO_SERVIDOR) expect(importacoes.filter((l) => proibido.test(l)), `${f} importa ${proibido}`).toEqual([]);
     }
   });
 });

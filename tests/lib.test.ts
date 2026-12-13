@@ -10,7 +10,7 @@ import { TranslationUnavailableError } from "@/lib/translation/types";
 import { nextPhase } from "@/lib/call-state";
 import { bestGrid, isSpeaking, languageLine, MAX_CALL_PARTICIPANTS, shouldOffer, uiScale, videoBitrateFor } from "@/lib/call-room";
 import { limitHit } from "@/lib/rate-limit";
-import { caminhoInterno } from "@/lib/redirect";
+import { caminhoInterno, destinoDepoisDoLogin } from "@/lib/redirect";
 import { cameraErrorMessage, MAX_VIDEO_BITRATE, parseCameraSignal, VIDEO_CONSTRAINTS } from "@/lib/call-media";
 
 describe("validação", () => {
@@ -424,13 +424,24 @@ describe("/api/health", () => {
     let res = await GET(); const text = await res.text();
     expect(res.status).toBe(200);
     expect(JSON.parse(text).checks).toEqual({ database: true }); // não revela quais chaves existem
+    expect(JSON.parse(text).versao).toBeNull();
     expect(text).not.toMatch(/SEGREDO|gemini|service/i);
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("timeout")));
     res = await GET();
     expect(res.status).toBe(503);
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("boom", { status: 502 })));
     expect((await GET()).status).toBe(503);
-    vi.unstubAllGlobals(); delete process.env.GEMINI_API_KEY; delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    process.env.VERCEL_GIT_COMMIT_SHA = "7b02534c23db5c3e23690e2e923447e496ca430f";
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("[]", { status: 200 })));
+    expect((await (await GET()).json()).versao).toBe("7b02534c23db5c3e23690e2e923447e496ca430f"); // o Publicar espera por este commit
+    vi.unstubAllGlobals(); delete process.env.GEMINI_API_KEY; delete process.env.SUPABASE_SERVICE_ROLE_KEY; delete process.env.VERCEL_GIT_COMMIT_SHA;
+  });
+
+  it("o Publicar espera o commit da publicação aparecer no /api/health", async () => {
+    const { readFileSync } = await import("node:fs");
+    const w = readFileSync(".github/workflows/publicar.yml", "utf8");
+    expect(w).toContain("$SITE/api/health");
+    expect(w).toContain('[ "$agora" = "$GITHUB_SHA" ]');
   });
 });
 
@@ -458,6 +469,14 @@ describe("negociação do vídeo (regressão: quem atende não enviava vídeo)",
 });
 
 describe("redirecionamento seguro depois do login", () => {
+  it("quem já entrou volta para onde ia, nunca para o login nem para outro site", () => {
+    expect(destinoDepoisDoLogin("/chamada/abc?video=1")).toBe("/chamada/abc?video=1");
+    expect(destinoDepoisDoLogin(null)).toBe("/");
+    expect(destinoDepoisDoLogin("//evil.com")).toBe("/");
+    expect(destinoDepoisDoLogin("/login?next=/login")).toBe("/");
+    expect(destinoDepoisDoLogin("/cadastro#x")).toBe("/");
+  });
+
   it("aceita caminhos do próprio site e recusa qualquer outro site", () => {
     expect(caminhoInterno("/c/123?x=1#y")).toBe("/c/123?x=1#y");
     expect(caminhoInterno("/redefinir-senha")).toBe("/redefinir-senha");
@@ -726,12 +745,191 @@ describe("mensagens: apagar, editar, fotos e emojis", () => {
     expect(inserirNoCursor("troca isso", "❤️", 6, 10)).toEqual({ texto: "troca ❤️", cursor: 8 });
     expect(EMOJIS.flatMap((g) => g.lista).length).toBeGreaterThan(40);
   });
-  it("LGPD: fotos do chat entram na política, na exportação e na exclusão da conta", async () => {
-    expect(await ler("src/app/privacidade/page.tsx")).toContain("fotos que você manda no chat");
-    expect(await ler("src/app/api/conta/dados/route.ts")).toContain("fotos_do_chat");
-    expect(await ler("src/app/api/conta/excluir/route.ts")).toContain("admin.storage.from(BUCKET_FOTOS_CHAT).list(user.id");
+  it("LGPD: fotos e mensagens de voz do chat entram na política, na exportação e na exclusão da conta", async () => {
+    const politica = await ler("src/app/privacidade/page.tsx");
+    expect(politica).toContain("as fotos e as mensagens de voz que você manda no chat");
+    expect(politica).toContain("o áudio das mensagens de voz");
+    const dados = await ler("src/app/api/conta/dados/route.ts");
+    expect(dados).toContain("fotos_do_chat");
+    expect(dados).toContain("mensagens_de_voz");
+    const excluir = await ler("src/app/api/conta/excluir/route.ts");
+    expect(excluir).toContain("for (const bucket of [BUCKET_FOTOS_CHAT, BUCKET_AUDIOS_CHAT])");
+    expect(excluir).toContain("admin.storage.from(bucket).list(user.id");
   });
   it("mensagem apagada ou só com foto não vai para o tradutor", async () => {
     expect(await ler("src/app/api/translate/route.ts")).toContain("if (msg.deleted_at || !msg.original_text.trim()) return NextResponse.json({ results: [] });");
+  });
+});
+
+describe("conversa: respostas, reações, visto e digitando (0015)", () => {
+  it("resumo da mensagem citada: apagada, foto, voz e texto longo", async () => {
+    const { resumoDaMensagem } = await import("@/lib/conversa");
+    expect(resumoDaMensagem({ original_text: "oi", deleted_at: "2026-12-12", image_path: null })).toBe("Mensagem apagada");
+    expect(resumoDaMensagem({ original_text: "", image_path: "a/b.jpg" })).toBe("📷 Foto");
+    expect(resumoDaMensagem({ original_text: "praia", image_path: "a/b.jpg" })).toBe("📷 praia");
+    expect(resumoDaMensagem({ original_text: "", image_path: null, audio_path: "a/b.webm" })).toBe("🎤 Mensagem de voz");
+    expect(resumoDaMensagem({ original_text: "Olá", image_path: null }, "Hola")).toBe("Hola");
+    expect(resumoDaMensagem({ original_text: "x".repeat(200), image_path: null }, null, 10)).toBe("xxxxxxxxx…");
+  });
+  it("reações agrupadas na ordem da lista, com a minha marcada e as tiradas fora", async () => {
+    const { contarReacoes } = await import("@/lib/conversa");
+    expect(contarReacoes({ a: "❤️", b: "👍", c: "❤️", d: null }, "c")).toEqual([
+      { emoji: "👍", n: 1, minha: false }, { emoji: "❤️", n: 2, minha: true }]);
+    expect(contarReacoes(undefined, "a")).toEqual([]);
+  });
+  it("visto: conta só as outras pessoas que leram depois da mensagem", async () => {
+    const { quantosViram } = await import("@/lib/conversa");
+    const leituras = { eu: "2026-12-12T10:00:00Z", ana: "2026-12-12T10:05:00Z", bia: "2026-12-12T09:00:00Z" };
+    expect(quantosViram(leituras, "2026-12-12T10:01:00Z", "eu")).toBe(1);
+    expect(quantosViram(leituras, "2026-12-12T11:00:00Z", "eu")).toBe(0);
+  });
+  it("digitando some depois de 4 s sem aviso novo", async () => {
+    const { digitandoAgora } = await import("@/lib/conversa");
+    expect(digitandoAgora({ ana: 10_000, bia: 1_000 }, 12_000)).toEqual(["ana"]);
+    expect(digitandoAgora({ ana: 10_000 }, 14_001)).toEqual([]);
+  });
+  it("ler em voz alta usa o código de voz do idioma", async () => {
+    const { vozDoIdioma } = await import("@/lib/languages");
+    expect(vozDoIdioma("pt")).toBe("pt-BR");
+    expect(vozDoIdioma("ja")).toBe("ja-JP");
+  });
+});
+
+describe("histórico de chamadas", () => {
+  const base = { id: "c", conversation_id: "v", caller_id: "eu", callee_id: "ana", created_at: "2026-12-12T10:00:00Z", answered_at: null, ended_at: null } as const;
+  const agora = Date.parse("2026-12-12T12:00:00Z");
+  it("descreve feita, recebida, perdida, não atendida, recusada e tocando", async () => {
+    const { descreverChamada } = await import("@/lib/chamadas");
+    const atendida = { ...base, status: "ended" as const, answered_at: "2026-12-12T10:00:10Z", ended_at: "2026-12-12T10:03:10Z" };
+    expect(descreverChamada(atendida, "eu", agora)).toEqual({ rotulo: "Feita", perdida: false, duracao: "3 min" });
+    expect(descreverChamada(atendida, "ana", agora).rotulo).toBe("Recebida");
+    const perdida = { ...base, status: "missed" as const };
+    expect(descreverChamada(perdida, "ana", agora)).toEqual({ rotulo: "Perdida", perdida: true, duracao: null });
+    expect(descreverChamada(perdida, "eu", agora).rotulo).toBe("Não atendida");
+    // Encerrada sem ninguém atender (quem ligou desistiu) também é perdida para quem recebeu.
+    expect(descreverChamada({ ...base, status: "ended" }, "ana", agora).perdida).toBe(true);
+    expect(descreverChamada({ ...base, status: "declined" }, "ana", agora).rotulo).toBe("Recusada");
+    expect(descreverChamada({ ...base, status: "ringing", created_at: "2026-12-12T11:59:30Z" }, "ana", agora).rotulo).toBe("Tocando agora");
+    // "Tocando" há horas: quem ligou fechou o app; vale como perdida.
+    expect(descreverChamada({ ...base, status: "ringing" }, "ana", agora).perdida).toBe(true);
+  });
+  it("duração e data legíveis", async () => {
+    const { duracaoLegivel, quandoFoi } = await import("@/lib/chamadas");
+    expect(duracaoLegivel(45_000)).toBe("45 s");
+    expect(duracaoLegivel(65 * 60_000)).toBe("1 h 05 min");
+    const ref = new Date(2026, 11, 12, 15, 0);
+    expect(quandoFoi(new Date(2026, 11, 12, 9, 5).toISOString(), ref)).toBe("Hoje, 09:05");
+    expect(quandoFoi(new Date(2026, 11, 11, 22, 0).toISOString(), ref)).toBe("Ontem, 22:00");
+    expect(quandoFoi(new Date(2026, 11, 5, 8, 0).toISOString(), ref)).toBe("05/12, 08:00");
+  });
+  it("conta só as perdidas por mim depois da última visita ao histórico", async () => {
+    const { contarPerdidas } = await import("@/lib/chamadas");
+    const lista = [
+      { ...base, id: "1", status: "missed" as const, callee_id: "ana" },
+      { ...base, id: "2", status: "missed" as const, callee_id: "ana", created_at: "2026-12-12T08:00:00Z" },
+      { ...base, id: "3", status: "missed" as const, callee_id: "bia" },
+    ];
+    expect(contarPerdidas(lista, "ana", Date.parse("2026-12-12T09:00:00Z"), agora)).toBe(1);
+  });
+});
+
+import { textoNoIdioma } from "@/lib/conversa";
+import { deBase64Url, paraBase64Url } from "@/lib/push-cliente";
+describe("notificações: texto e chaves", () => {
+  const tr = [{ target_language: "es", translated_text: "Hola", status: "ok" }, { target_language: "en", translated_text: null, status: "failed" }];
+  it("textoNoIdioma: tradução pronta no idioma de quem recebe; senão, o original", () => {
+    expect(textoNoIdioma("Olá", "pt", "es", tr)).toBe("Hola");
+    expect(textoNoIdioma("Olá", "pt", "en", tr)).toBe("Olá");
+    expect(textoNoIdioma("Olá", "pt", "pt", tr)).toBe("Olá");
+    expect(textoNoIdioma("Olá", "pt", null, tr)).toBe("Olá");
+    expect(textoNoIdioma("Olá", "pt", "fr", [])).toBe("Olá");
+  });
+  it("chaves do navegador viram base64url sem '=' e voltam aos mesmos bytes", () => {
+    expect(paraBase64Url("ab+/cd==")).toBe("ab-_cd");
+    const bytes = Buffer.from([0, 255, 250, 1, 2, 3, 4]);
+    expect(Buffer.from(deBase64Url(bytes.toString("base64url"))).equals(bytes)).toBe(true);
+  });
+});
+
+import { duracaoCurta, escolherFormato, novoCaminhoAudio } from "@/lib/audios-chat";
+import { lerTranscricao, tipoDoAudio } from "@/lib/translation/gemini-audio";
+describe("mensagens de voz", () => {
+  it("escolhe o formato que o navegador grava, na ordem de preferência", () => {
+    expect(escolherFormato((m) => m.startsWith("audio/webm"))?.ext).toBe("webm");
+    expect(escolherFormato((m) => m === "audio/mp4")).toEqual({ mime: "audio/mp4", tipo: "audio/mp4", ext: "m4a" });
+    expect(escolherFormato((m) => m.startsWith("audio/ogg"))?.tipo).toBe("audio/ogg");
+    expect(escolherFormato(() => false)).toBeNull();
+  });
+  it("caminho novo na pasta de quem enviou, no formato que o banco aceita", () => {
+    const c = novoCaminhoAudio("00000000-0000-0000-0000-00000000000a", "m4a");
+    expect(c).toMatch(/^00000000-0000-0000-0000-00000000000a\/[a-z0-9]{24}\.m4a$/);
+    expect(novoCaminhoAudio("u", "webm")).not.toBe(novoCaminhoAudio("u", "webm"));
+  });
+  it("duração curta", () => {
+    expect(duracaoCurta(0)).toBe("0:00");
+    expect(duracaoCurta(7.4)).toBe("0:07");
+    expect(duracaoCurta(90)).toBe("1:30");
+    expect(duracaoCurta(120)).toBe("2:00");
+  });
+  it("tipo do áudio pela extensão; outra extensão não é aceita", () => {
+    expect(tipoDoAudio("u/a.webm")).toBe("audio/webm");
+    expect(tipoDoAudio("u/a.m4a")).toBe("audio/mp4");
+    expect(tipoDoAudio("u/a.ogg")).toBe("audio/ogg");
+    expect(tipoDoAudio("u/a.mp3")).toBeNull();
+  });
+  it("lerTranscricao não confia na resposta: idioma só da lista, texto curto, JSON quebrado vira vazio", () => {
+    expect(lerTranscricao('{"texto":"  Hola,   ¿qué tal? ","idioma":"es"}', "pt")).toEqual({ texto: "Hola, ¿qué tal?", idioma: "es" });
+    expect(lerTranscricao('{"texto":"Ciao","idioma":"outro"}', "pt")).toEqual({ texto: "Ciao", idioma: "pt" });
+    expect(lerTranscricao('{"texto":"x","idioma":"<script>"}', "en").idioma).toBe("en");
+    expect(lerTranscricao("não é json", "pt")).toEqual({ texto: "", idioma: "pt" });
+    expect(lerTranscricao(JSON.stringify({ texto: "a".repeat(5000), idioma: "pt" }), "pt").texto).toHaveLength(4000);
+    expect(lerTranscricao('{"texto":42}', "de")).toEqual({ texto: "", idioma: "de" });
+  });
+});
+
+describe("grupos (0018)", () => {
+  it("nome do grupo: sem espaços nas pontas, de 1 a 60 caracteres", async () => {
+    const { nomeDoGrupoValido } = await import("../src/lib/grupos");
+    expect(nomeDoGrupoValido("  Viagem  ")).toBe("Viagem");
+    expect(nomeDoGrupoValido("   ")).toBeNull();
+    expect(nomeDoGrupoValido("x".repeat(60))).toHaveLength(60);
+    expect(nomeDoGrupoValido("x".repeat(61))).toBeNull();
+  });
+
+  it("junta nomes e diz quem está digitando em português", async () => {
+    const { juntarNomes, quemDigita } = await import("../src/lib/grupos");
+    expect(juntarNomes([])).toBe("");
+    expect(juntarNomes(["Sol"])).toBe("Sol");
+    expect(juntarNomes(["Você", "Sol"])).toBe("Você e Sol");
+    expect(juntarNomes(["Você", "Sol", "Teo", "Uma"])).toBe("Você, Sol, Teo e Uma");
+    expect(quemDigita([])).toBe("");
+    expect(quemDigita(["Sol"])).toBe("Sol está digitando…");
+    expect(quemDigita(["Sol", "Teo"])).toBe("Sol e Teo estão digitando…");
+  });
+
+  it("\"Visto\" no grupo conta as outras pessoas", async () => {
+    const { vistoNoGrupo } = await import("../src/lib/grupos");
+    expect(vistoNoGrupo(0, 3)).toBe("Enviado");
+    expect(vistoNoGrupo(1, 3)).toBe("Visto por 1");
+    expect(vistoNoGrupo(3, 3)).toBe("Visto por todos");
+    expect(vistoNoGrupo(4, 3)).toBe("Visto por todos");
+  });
+
+  it("erros do banco viram frases simples, sem detalhe técnico", async () => {
+    const { erroDoGrupo } = await import("../src/lib/grupos");
+    expect(erroDoGrupo("grupo_cheio: o grupo já tem 4 pessoas")).toBe("O grupo já tem 4 pessoas.");
+    expect(erroDoGrupo("membros_invalidos: x")).toMatch(/amigas/);
+    expect(erroDoGrupo("nome_invalido")).toMatch(/1 a 60/);
+    expect(erroDoGrupo("rate_limited")).toMatch(/amanhã/);
+    expect(erroDoGrupo("grupo_invalido")).toMatch(/não existe mais/);
+    for (const e of [null, undefined, "permission denied for table conversations"]) expect(erroDoGrupo(e)).not.toMatch(/permission|table/);
+  });
+
+  it("prévia da lista: quem mandou a última mensagem", async () => {
+    const { previaDoGrupo } = await import("../src/lib/grupos");
+    expect(previaDoGrupo(null, null, "eu", null)).toMatch(/Diga olá/);
+    expect(previaDoGrupo("oi", "eu", "eu", "Rui")).toBe("Você: oi");
+    expect(previaDoGrupo("hola", "sol", "eu", "Sol")).toBe("Sol: hola");
+    expect(previaDoGrupo("hola", "x", "eu", null)).toBe("Alguém: hola");
   });
 });

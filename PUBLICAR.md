@@ -36,6 +36,7 @@ A regra **main protegida** do GitHub completa isso: ninguém faz push direto na 
 | GitHub: regra "main protegida"; GitHub Pages desligado | pronto |
 | Supabase TESTE: cadastro sem confirmação de e-mail, login liberado para o localhost, segredo `SUPABASE_DB_URL_TESTE` e `.env.local` apontando para ele | pronto |
 | TURN da Cloudflare: chave `junto` criada e variáveis gravadas na produção da Vercel | pronto |
+| Notificações (Web Push): chaves VAPID do site na produção da Vercel (`NEXT_PUBLIC_VAPID_PUBLIC_KEY` e `VAPID_PRIVATE_KEY`) e outro par, só do localhost, no `.env.local` | pronto |
 
 Os dois projetos Supabase ficam na organização **Junto**, no plano Free.
 
@@ -87,7 +88,8 @@ Salve o `.env.local` e avise o Claude. Ele confere cada token e roda `npm run pu
 - desliga a confirmação de e-mail no TESTE e libera o localhost;
 - grava o segredo `SUPABASE_DB_URL_TESTE` no GitHub;
 - troca o seu `.env.local` para o TESTE, porque as chaves do PRINCIPAL não ficam no computador;
-- cria a chave de TURN e grava as variáveis dela na Vercel.
+- cria a chave de TURN e grava as variáveis dela na Vercel;
+- cria as chaves das notificações (VAPID): um par no `.env.local` e outro, diferente, na produção da Vercel. Depois de criado, o par do site não é trocado: trocar desligaria as notificações de todo mundo até cada um abrir o Junto de novo.
 
 Depois que tudo funcionar, apague os tokens antigos do Supabase e da Cloudflare nos mesmos painéis em que criou os novos.
 

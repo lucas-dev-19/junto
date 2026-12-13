@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { VERSAO_PRIVACIDADE } from "@/lib/privacidade";
 import { marcarPermissoesDadas, pedirMicrofoneECamera } from "@/lib/permissoes";
+import { desativarNotificacoes } from "@/lib/push-cliente";
 import { Button } from "./ui";
 import { Icone, type NomeIcone } from "./Icone";
 
@@ -35,6 +36,7 @@ export function PedidoDePermissoes({ precisaAceite, onPronto }: { precisaAceite:
   }
   async function naoPermitir() {
     setBusy(true);
+    await desativarNotificacoes(supabase);
     await supabase.auth.signOut();
     router.replace("/login?fechado=1"); router.refresh();
   }

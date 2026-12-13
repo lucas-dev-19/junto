@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
+import { notificar } from "@/lib/push-cliente";
 import type { Profile } from "@/lib/types";
 import { PHASE_LABEL, type CallPhase } from "@/lib/call-state";
 import { openTranslationSession, preloadTranslation, type TranslationSession } from "@/lib/realtime-translation";
@@ -13,7 +14,9 @@ import { CallTile, type PeerView } from "./CallTile";
 import { CallControls, InviteSheet, LanguageSheet } from "./CallControls";
 import { COR_AVATAR_PADRAO } from "./ui";
 
-type Props = { callId: string; conversationId: string; meId: string; isCaller: boolean; initialStatus: string; startWithVideo?: boolean; myLanguage: string; myName: string; myColor?: string | null; myPhoto?: string | null; initialPeers: Profile[] };
+type Props = { callId: string; conversationId: string; meId: string; isCaller: boolean; initialStatus: string; startWithVideo?: boolean; myLanguage: string; myName: string; myColor?: string | null; myPhoto?: string | null; initialPeers: Profile[];
+  /** Nome do grupo, quando a chamada começou num grupo (0018): a sala já abre no modo grupo. */
+  grupo?: string | null };
 const RING_TIMEOUT_MS = 45_000;
 const ALONE_TIMEOUT_MS = 8_000;
 
@@ -29,7 +32,7 @@ type RoomApi = { setCamera(on: boolean): Promise<void>; flipChanged(): void; lan
 const emptyCaption = { final: [] as string[], partial: "", source: "" };
 const CAPTION_TTL_MS = 8_000;
 
-export function CallView({ callId, conversationId, meId, isCaller, initialStatus, startWithVideo = false, myLanguage, myName, myColor, myPhoto, initialPeers }: Props) {
+export function CallView({ callId, conversationId, meId, isCaller, initialStatus, startWithVideo = false, myLanguage, myName, myColor, myPhoto, initialPeers, grupo = null }: Props) {
   const supabase = useMemo(() => createClient(), []);
   const ended0 = ["ended", "declined", "missed"].includes(initialStatus);
   const [ended, setEnded] = useState(ended0);
@@ -57,7 +60,8 @@ export function CallView({ callId, conversationId, meId, isCaller, initialStatus
 
   useEffect(() => {
     if (ended0) return;
-    let cancelled = false, finished = false, subscribed = false, groupMode = false, connectedOnce = false;
+    // Grupo: quem sai não derruba os outros, e a chamada só termina quando a última pessoa sai.
+    let cancelled = false, finished = false, subscribed = false, groupMode = !!grupo, connectedOnce = false;
     let videoTrack: MediaStreamTrack | null = null, myStream: MediaStream | null = null;
     let autoCam = false;
     let camSource: MediaStreamTrack | null = null, flipper: { stop(): void } | null = null;
@@ -293,6 +297,9 @@ export function CallView({ callId, conversationId, meId, isCaller, initialStatus
         await send("hangup", null);
         // Em chamada de grupo, sair não derruba os outros: a chamada só termina quando o último sai.
         if (!group || othersLeft === 0) await supabase.from("calls").update({ status, ended_at: new Date().toISOString() }).eq("id", callId).in("status", ["ringing", "active"]);
+        // Ninguém atendeu (deu o tempo ou quem ligou desistiu): quem foi chamado recebe o aviso de chamada perdida,
+        // no lugar do "está ligando". O servidor confere que a chamada terminou sem ser atendida.
+        if (isCaller && initialStatus === "ringing" && !connectedOnce) notificar({ tipo: "chamada_perdida", id: callId });
       }
       await supabase.from("call_participants").update({ left_at: new Date().toISOString() }).eq("call_id", callId).eq("user_id", meId);
       cleanup();
@@ -459,7 +466,7 @@ export function CallView({ callId, conversationId, meId, isCaller, initialStatus
             )}
           </>
         ))}
-        <p role="status" className="pointer-events-none absolute left-1/2 top-[0.7em] z-20 -translate-x-1/2 rounded-full bg-black/45 px-[0.9em] py-[0.25em] text-[0.8em] font-semibold backdrop-blur">{PHASE_LABEL[phase]}</p>
+        <p role="status" className="pointer-events-none absolute left-1/2 top-[0.7em] z-20 -translate-x-1/2 rounded-full bg-black/45 px-[0.9em] py-[0.25em] text-[0.8em] font-semibold backdrop-blur">{grupo && phase === "ringing" ? `Chamando o grupo ${grupo}…` : PHASE_LABEL[phase]}</p>
         {(error || cameraError) && <p role="alert" className="absolute inset-x-0 top-[2.6em] z-20 mx-auto w-fit max-w-[80%] rounded-full bg-perigo px-[1em] py-[0.3em] text-center text-[0.8em] font-semibold text-white">{error ?? cameraError}</p>}
 
         {live && panel === "lang" && <LanguageSheet current={myLang} onPick={(c) => { setMyLang(c); setPanel(null); }} onClose={() => setPanel(null)} />}
