@@ -8,7 +8,7 @@ export default function GlobalError({ reset }: { error: Error & { digest?: strin
         <div>
           <h1>Algo deu errado</h1>
           <p>Tente de novo em instantes.</p>
-          <button onClick={reset} style={{ padding: "12px 24px", borderRadius: 999, border: 0, background: "#5B4FE0", color: "#fff", fontWeight: 700 }}>Tentar de novo</button>
+          <button onClick={reset} style={{ padding: "12px 24px", borderRadius: 999, border: 0, background: "#0E7A55", color: "#fff", fontWeight: 700 }}>Tentar de novo</button>
         </div>
       </body>
     </html>

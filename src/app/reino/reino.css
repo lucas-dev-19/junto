@@ -1,7 +1,7 @@
 /* Fonte servida pelo próprio site (pacote local): o build não depende do Google Fonts. */
 @import "@fontsource-variable/eb-garamond";
 
-/* Tema do Reino do Junto: vale só dentro de .reino (o resto do Junto continua roxo e claro). */
+/* Tema do Reino do Junto: vale só dentro de .reino (o resto do Junto usa o tema esmeralda de src/app/globals.css). */
 .reino {
   --fonte-reino: "EB Garamond Variable";
   --r-fundo: #030604;
