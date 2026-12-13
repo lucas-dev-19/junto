@@ -39,7 +39,7 @@ npm install
 
 Se a chave não estiver configurada, o app continua funcionando: as mensagens chegam no original e as chamadas seguem como voz comum, com o aviso "Tradução indisponível".
 
-Para testar dois usuários, rode `npm run contas:teste` (aplique antes a migration `0002` no Supabase TESTE: ela entra sozinha quando você faz push da branch, ou cole `supabase/migrations/0002.sql` no SQL Editor do projeto TESTE, que é seguro repetir; cria `teste.pt@example.com` e `teste.es@example.com`, senha `Junto@2026teste`, já amigas e com conversa) e use duas janelas (uma anônima). Para chamadas, use fones (evita eco) e HTTPS ou localhost (exigência do microfone e da câmera). A voz traduzida chega com 1 a 3 segundos de atraso em relação ao vídeo.
+Para testar dois usuários, rode `npm run contas:teste` (aplique antes a migration `0002` no Supabase TESTE: ela entra sozinha quando você faz push da branch, ou cole `supabase/migrations/0002.sql` no SQL Editor do projeto TESTE, que é seguro repetir; cria `teste.pt@example.com`, `teste.es@example.com` e `teste.en@example.com`, senha `Junto@2026teste`, já amigas entre si e com conversa; com as três dá para testar grupos) e use duas janelas (uma anônima). Para chamadas, use fones (evita eco) e HTTPS ou localhost (exigência do microfone e da câmera). A voz traduzida chega com 1 a 3 segundos de atraso em relação ao vídeo.
 
 ## Arquitetura
 
