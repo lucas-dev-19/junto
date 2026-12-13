@@ -726,6 +726,32 @@ describe("visual", () => {
     const velhos = arquivos.filter((a) => /(bg|text|ring|border|from|to|accent)-(marinho|salvia)|--color-(marinho|salvia)/.test(readFileSync(a, "utf8")));
     expect(velhos).toEqual([]);
   });
+  it("nada do roxo e do coral antigos (o Lucas pediu sem roxo, rosa, azul, amarelo ou laranja em 13/12/2026)", async () => {
+    const { readFileSync, readdirSync, statSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const { fileURLToPath } = await import("node:url");
+    const raiz = fileURLToPath(new URL("..", import.meta.url));
+    // Anil, coral e lavanda do tema de 06/12/2026. src/lib/avatar.ts só os cita para converter cores antigas gravadas no banco.
+    const ANTIGAS = /#(5B4FE0|4A3FC4|ECEAFF|FF8A65|C4502E|FFF1EB|F6F5FB|1D1B33|5F5C78|4F43D6|16142B|6C61EE|B7B0FF|FF9A7A|2A2470|D9D6FF|100F1D)\b/i;
+    const arquivos: string[] = [];
+    const andar = (d: string) => { for (const n of readdirSync(d)) { const p = join(d, n); if (statSync(p).isDirectory()) andar(p); else if (/[.](tsx?|css|svg|mjs|js)$/.test(n)) arquivos.push(p); } };
+    for (const d of ["src", "public", "scripts"]) andar(join(raiz, d));
+    const comCorAntiga = arquivos.filter((a) => !a.replace(/\\/g, "/").endsWith("src/lib/avatar.ts") && ANTIGAS.test(readFileSync(a, "utf8")));
+    expect(comCorAntiga).toEqual([]);
+  });
+  it("cores de avatar: com nome em português, inicial branca legível e conversão da paleta anterior", async () => {
+    const { CORES_AVATAR_NOMEADAS, COR_AVATAR_PADRAO, corDoAvatar, nomeDaCor } = await import("../src/lib/avatar");
+    const lin = (c: number) => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+    const lum = (h: string) => { const n = parseInt(h.slice(1), 16); return 0.2126 * lin((n >> 16) & 255) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255); };
+    const cores: string[] = CORES_AVATAR_NOMEADAS.map((c) => c.cor);
+    for (const { cor, nome } of CORES_AVATAR_NOMEADAS) {
+      expect(1.05 / (lum(cor) + 0.05)).toBeGreaterThanOrEqual(4.5);
+      expect(nomeDaCor(cor)).toBe(nome);
+    }
+    expect(cores).toContain(COR_AVATAR_PADRAO);
+    // Quem escolheu anil, azul, verde-água, coral ou ameixa na paleta anterior passa a ver uma cor da paleta nova.
+    for (const antiga of ["#5B4FE0", "#3B82C4", "#2F9E8F", "#E0674A", "#8E4FB8"]) expect(cores).toContain(corDoAvatar(antiga));
+  });
 });
 
 describe("mensagens: apagar, editar, fotos e emojis", () => {

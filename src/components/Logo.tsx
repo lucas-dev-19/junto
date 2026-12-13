@@ -8,7 +8,7 @@ const BALAO_B = "M44 28a6 6 0 0 0-6-6H22a6 6 0 0 0-6 6v12a6 6 0 0 0 6 6h10l7 6v-
 type Tom = "claro" | "escuro";
 
 export function LogoMark({ size = 36, tom = "claro" }: { size?: number; tom?: Tom }) {
-  // Dois balões de conversa que se encontram: anil e coral; a interseção vira coral escuro.
+  // Dois balões de conversa que se encontram: esmeralda (ou branco) e menta; a interseção vira verde escuro.
   const clip = `jb-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" role="img" aria-label="Junto">

@@ -35,11 +35,11 @@ export async function GET(_req: Request, { params }: { params: Promise<{ nome: s
       <div style={{ width: "100%", height: "100%", display: "flex" }}>
       <svg width={tamanho} height={tamanho} viewBox="0 0 48 48">
         <defs><clipPath id="a"><path d={BALAO_A} /></clipPath></defs>
-        {!selo && <rect width="48" height="48" rx={cantos} fill="#5B4FE0" />}
+        {!selo && <rect width="48" height="48" rx={cantos} fill="#0E7A55" />}
         <g transform={`translate(${deslocamento} ${deslocamento}) scale(${escala})`}>
           <path d={BALAO_A} fill="#FFFFFF" />
-          <path d={BALAO_B} fill={selo ? "#FFFFFF" : "#FF8A65"} transform="translate(0 -4)" />
-          {!selo && <g clipPath="url(#a)"><path d={BALAO_B} fill="#C4502E" transform="translate(0 -4)" /></g>}
+          <path d={BALAO_B} fill={selo ? "#FFFFFF" : "#2BC486"} transform="translate(0 -4)" />
+          {!selo && <g clipPath="url(#a)"><path d={BALAO_B} fill="#0B6B4A" transform="translate(0 -4)" /></g>}
         </g>
       </svg>
       </div>
