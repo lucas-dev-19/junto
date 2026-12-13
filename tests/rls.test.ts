@@ -992,6 +992,7 @@ describe("conversas em grupo (0018)", () => {
   });
 
   it("a lista mostra o grupo com nome, membros e quem mandou a última mensagem", async () => {
+    await new Promise((r) => setTimeout(r, 5)); // relógio de milissegundo da pglite (veja "adicionar")
     antiga = await enviar(SOL, grupo, "Hola a todos");
     const r = (await q<{ grupo: boolean; nome: string; membros: number; other_id: string | null; last_text: string; last_sender_name: string; unread: number }>(TEO,
       `select grupo, nome, membros, other_id, last_text, last_sender_name, unread from lista_de_conversas() where conversation_id = '${grupo}'`))[0];
@@ -1013,6 +1014,8 @@ describe("conversas em grupo (0018)", () => {
     await expect(q(VAL, `select adicionar_ao_grupo('${grupo}', '${VAL}')`)).rejects.toThrow(/grupo_invalido/);
     await expect(q(SOL, `select adicionar_ao_grupo('${grupo}', '${UMA}')`)).rejects.toThrow(/membros_invalidos/);
     await q(RUI, `select adicionar_ao_grupo('${grupo}', '${UMA}')`);
+    // O relógio da pglite tem resolução de milissegundo: sem a pausa, a mensagem pode sair com a mesma hora da entrada.
+    await new Promise((r) => setTimeout(r, 5));
     const nova = await enviar(TEO, grupo, "Welcome Uma");
     const vistas = await q<{ id: string }>(UMA, `select id from messages where conversation_id = '${grupo}'`);
     expect(vistas.map((m) => m.id)).toEqual([nova]);
